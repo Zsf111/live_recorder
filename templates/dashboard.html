@@ -3,8 +3,9 @@
 {% block content %}
 <div class="page-heading">
   <div><h1>仪表盘</h1><p class="page-kicker">直播状态与录制概览</p></div>
-  <span class="page-kicker">每 30 秒自动更新</span>
+  <span class="page-kicker" id="update-status" role="status">每 30 秒自动更新</span>
 </div>
+<div id="recording-overview" data-live-region>
 {% if recording_count %}
 <section class="live-stage" aria-label="正在录制">
   <div class="live-stage-top">
@@ -36,13 +37,15 @@
   {% endfor %}
 </div>
 {% endif %}
-<div class="stat-grid">
+</div>
+<div class="stat-grid" id="dashboard-stats" data-live-region>
   <div class="stat-card"><div class="stat-value">{{ total_hours }}</div><div class="stat-label">累计录制时长</div></div>
   <div class="stat-card"><div class="stat-value">{{ total_recordings }}</div><div class="stat-label">累计录制场次</div></div>
   <div class="stat-card"><div class="stat-value">{{ recent_hours }}</div><div class="stat-label">近 7 天时长</div></div>
   <div class="stat-card"><div class="stat-value"{% if recording_count %} style="color:var(--recording);"{% endif %}>{{ recording_count }}</div><div class="stat-label">正在录制</div></div>
   <div class="stat-card"><div class="stat-value">{{ streamers|length }}</div><div class="stat-label">监控主播</div></div>
 </div>
+<div id="streamer-overview" data-live-region>
 <div class="table-wrap">
 <table>
   <thead>
@@ -76,6 +79,51 @@
 {% if not streamers %}
   <p class="muted" style="margin-top:20px;">暂无主播，去 <a href="/streamers" style="color:var(--accent);">主播管理</a> 添加</p>
 {% endif %}
-<!-- Auto-refresh every 30s -->
-<script>setTimeout(function(){ location.reload() }, 30000);</script>
+</div>
+<script>
+  (function () {
+    var status = document.getElementById('update-status');
+    var stopped = false;
+    async function updateDashboard() {
+      if (document.hidden) {
+        setTimeout(updateDashboard, 30000);
+        return;
+      }
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 15000);
+      try {
+        var response = await fetch('/', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        if (response.redirected && new URL(response.url).pathname === '/login') {
+          stopped = true;
+          status.textContent = '登录已过期，请重新登录';
+          return;
+        }
+        if (!response.ok) throw new Error('Update failed');
+        var page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        var regions = Array.from(document.querySelectorAll('[data-live-region]'));
+        var updates = regions.map(function (region) {
+          var next = page.getElementById(region.id);
+          if (!next) throw new Error('Missing update region');
+          return next;
+        });
+        regions.forEach(function (region, index) {
+          if (region.innerHTML !== updates[index].innerHTML) {
+            region.replaceChildren.apply(region, Array.from(updates[index].childNodes));
+          }
+        });
+        status.textContent = '每 30 秒自动更新';
+      } catch (error) {
+        status.textContent = '更新暂时失败，稍后自动重试';
+      } finally {
+        clearTimeout(timeout);
+        if (!stopped) setTimeout(updateDashboard, 30000);
+      }
+    }
+    setTimeout(updateDashboard, 30000);
+  }());
+</script>
 {% endblock %}

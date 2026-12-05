@@ -12,7 +12,7 @@ Bilibili / Twitch 全自动直播录制监控系统，单 Docker 容器部署。
 │  ├─ monitor.py & (60s 轮询扫描)    │
 │  │    ├─ yt-dlp → B 站直播流拉取   │
 │  │    └─ streamlink → Twitch 拉取   │
-│  └─ web.py &     (Flask :5000)     │
+│  └─ Gunicorn     (Flask :5000)     │
 │       └─ Web 管理面板               │
 │                                     │
 │  ← 5432 (PostgreSQL)               │
@@ -30,6 +30,8 @@ Bilibili / Twitch 全自动直播录制监控系统，单 Docker 容器部署。
 git clone https://github.com/Zsf111/live_recorder.git
 cd live_recorder
 echo "DB_PASSWORD=你的密码" > .env
+# 编辑 .env，增加独立 WEB_PASSWORD，以及下面命令生成的 SECRET_KEY
+python3 -c 'import secrets; print(secrets.token_hex(32))'
 docker compose up -d
 ```
 
@@ -41,6 +43,7 @@ docker compose up -d
 docker run -d --name live_recorder \
   -p 8080:5000 \
   -e DB_PASSWORD=你的密码 \
+  -e SECRET_KEY=替换为随机生成的固定密钥 \
   -v /你的路径/数据:/var/lib/postgresql/data \
   -v /你的路径/下载:/app/downloads \
   onedosanshi/live_recorder:latest
@@ -51,6 +54,50 @@ docker run -d --name live_recorder \
 ## Web 管理面板
 
 部署后访问 `http://公网IP:8080`，登录密码为 `DB_PASSWORD`。可在浏览器中完成仪表盘查看、主播管理、录播下载等操作。未登录访客可在登录页查看累计录制时长、场次等聚合统计；主播名单与录播文件需登录后查看。
+
+## 已部署服务器升级到 Gunicorn
+
+本版本使用 Gunicorn 的两个工作进程运行 Web，监控进程仍独立运行。
+需要为所有工作进程设置相同的 `SECRET_KEY`，否则登录状态可能不稳定。
+
+1. 将本地改动提交并推送到自己的仓库，然后在服务器项目目录运行 `git pull`。
+   如果服务器有本地修改，先处理冲突，不要强制覆盖。
+2. 运行下面的命令生成密钥，将输出保存到服务器 `.env` 文件中。
+   已有 `SECRET_KEY` 时保留原值，不要每次升级重新生成。
+
+```bash
+python3 -c 'import secrets; print(secrets.token_hex(32))'
+nano .env
+```
+
+保留原有 `DB_PASSWORD`，增加下面两项（替换示例值，不要提交 `.env`）：
+
+```dotenv
+WEB_PASSWORD=独立的网站强密码
+SECRET_KEY=上一步生成的随机密钥
+```
+
+3. 检查配置并重新构建容器：
+
+```bash
+docker compose config --quiet
+docker compose up -d --build live-recorder
+docker compose logs --tail=80 live-recorder
+docker compose top live-recorder
+```
+
+日志应包含 `Starting gunicorn` 和两个 `Booting worker`，进程列表应包含
+Gunicorn 主进程、工作进程和 `monitor.py`，不再包含 `python3 -u /app/web.py`。
+打开网站登录，切换页面或刷新，确认登录状态正常。
+
+重建会短暂中断 Web 和正在进行的录制，请选择没有录制任务时操作。
+现有 `postgres_data` 和 `downloads` 挂载保持不变；不要删除这两个目录或运行清理数据的命令。
+首次更换会话密钥后需要重新登录。
+
+如果当前使用的是 Docker Hub 镜像，需先构建并发布新镜像，或者改用本仓库的
+Compose 源码构建方式；仅重启旧镜像不会获得此更新。
+
+此次升级仍使用原来的 HTTP 入口，HTTPS 需另行配置 Caddy 和证书。
 
 ## CLI 管理主播
 
@@ -67,6 +114,8 @@ docker exec live_recorder python3 /app/add_streamer.py rm -id 11899478
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `DB_PASSWORD` | 数据库密码 | 无，必填 |
+| `WEB_PASSWORD` | 独立的网站登录密码，建议设置 | 回退到 DB_PASSWORD |
+| `SECRET_KEY` | 固定随机会话签名密钥，Docker 启动必填 | 无 |
 | `DB_HOST` | 数据库地址 | localhost |
 | `DB_PORT` | 数据库端口 | 5432 |
 | `HTTP_PROXY` | Twitch 代理 | 空（不用） |

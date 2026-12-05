@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+# Every Gunicorn worker must use the same session signing key.
+: "${SECRET_KEY:?SECRET_KEY must be set to a fixed random value}"
+
 # Map POSTGRES_* env vars (standard postgres image) to DB_* env vars (used by Python app)
 export DB_NAME="${DB_NAME:-${POSTGRES_DB:-live_recorder}}"
 export DB_USER="${DB_USER:-${POSTGRES_USER:-postgres}}"
@@ -39,17 +42,28 @@ python3 /app/init_db.py
 
 # Trap termination signals to cleanly stop PostgreSQL
 cleanup() {
+    trap - SIGTERM SIGINT
+    kill "$web_pid" "$monitor_pid" 2>/dev/null || true
+    wait "$web_pid" "$monitor_pid" 2>/dev/null || true
     echo "[pg] Stopping PostgreSQL..."
     pg_ctl -D "$PGDATA" stop -m fast
-    exit 0
+    exit "${1:-0}"
 }
 trap cleanup SIGTERM SIGINT
 
 # Run monitor in background and wait (keep shell as PID 1 for signal handling)
 echo "[app] Starting live monitor..."
 python3 -u /app/monitor.py &
+monitor_pid=$!
 
 # Start web panel
-echo "[web] Starting web panel on :5000..."
-python3 -u /app/web.py &
-wait
+echo "[web] Starting Gunicorn on :5000..."
+gunicorn --chdir /app --bind 0.0.0.0:5000 --workers 2 \
+    --access-logfile - --error-logfile - web:app &
+web_pid=$!
+# Restart the container if either long-running application process exits.
+set +e
+wait -n "$monitor_pid" "$web_pid"
+app_status=$?
+set -e
+cleanup "$app_status"

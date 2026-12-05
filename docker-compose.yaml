@@ -12,6 +12,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       DB_PASSWORD: ${DB_PASSWORD}
       WEB_PASSWORD: ${WEB_PASSWORD:-${DB_PASSWORD}}
+      SECRET_KEY: ${SECRET_KEY:?请在 .env 中设置固定的随机 SECRET_KEY}
     volumes:
       - ./postgres_data:/var/lib/postgresql/data
       - ./downloads:/app/downloads
