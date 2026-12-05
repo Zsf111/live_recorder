@@ -4,6 +4,13 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -14,13 +21,25 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 20m
           script: |
+            set -eu
             cd /root/live_recorder
-            git pull
-            docker cp monitor.py live_recorder:/app/monitor.py
-            docker cp web.py live_recorder:/app/web.py
-            docker cp add_streamer.py live_recorder:/app/add_streamer.py
-            docker cp init_db.py live_recorder:/app/init_db.py
-            docker cp templates/. live_recorder:/app/templates/
-            docker exec live_recorder python3 /app/init_db.py
-            docker compose restart
+            git pull --ff-only origin master
+            docker compose config --quiet
+            docker compose build live-recorder
+            docker compose up -d --no-build live-recorder
+            # Verify Flask responds through Gunicorn, not just that the container exists.
+            ready=0
+            for attempt in $(seq 1 30); do
+              if docker compose exec -T live-recorder python3 -c 'import urllib.request; r = urllib.request.urlopen("http://127.0.0.1:5000/login", timeout=5); assert r.status == 200' >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ready" -ne 1 ]; then
+              docker compose logs --tail=100 live-recorder
+              exit 1
+            fi
+            docker compose ps
