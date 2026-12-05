@@ -29,6 +29,10 @@ jobs:
             docker compose config --quiet
             docker compose build live-recorder
             docker compose up -d --no-build live-recorder
+            if docker compose config --services | grep -qx caddy; then
+              docker compose up -d --no-deps caddy
+              docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+            fi
             # Verify Flask responds through Gunicorn, not just that the container exists.
             ready=0
             for attempt in $(seq 1 30); do

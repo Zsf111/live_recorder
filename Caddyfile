@@ -1,0 +1,9 @@
+https://{$PUBLIC_IP} {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+        }
+    }
+    reverse_proxy live-recorder:5000
+}

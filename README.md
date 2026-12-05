@@ -99,6 +99,41 @@ Compose 源码构建方式；仅重启旧镜像不会获得此更新。
 
 此次升级仍使用原来的 HTTP 入口，HTTPS 需另行配置 Caddy 和证书。
 
+## Caddy 公网 IP HTTPS
+
+要求固定公网 IP、Docker Compose 2.24.4+ 和当前 Caddy 2 镜像。
+先确认服务器 80/443 没有其他程序占用，并在云安全组及主机防火墙放行 TCP 80/443。
+证书通过 Let's Encrypt 的 shortlived profile 申请，Caddy 自动续期。
+
+在服务器 `.env` 中增加（保留已有密码与密钥）：
+
+```dotenv
+PUBLIC_IP=你的服务器公网IPv4地址
+COMPOSE_FILE=docker-compose.yaml:compose.https.yaml
+```
+
+同步包含 HTTPS 配置的代码后，运行：
+
+```bash
+docker compose version
+docker compose config --quiet
+docker compose pull caddy
+docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose up -d --build
+docker compose logs --tail=100 caddy
+```
+
+最后一次命令会重建应用容器，应在录制空闲时执行。之后 Actions 会自动识别并更新 Caddy。
+首次申请证书需要等待，启动成功不代表证书已签发。打开 `https://你的公网IP/login`，
+确认浏览器无证书警告，再重新登录；不要忽略证书错误。
+也可以执行 `curl -I https://你的公网IP/login` 验证，不要使用 `-k` 跳过证书验证。
+`http://你的公网IP` 应自动跳转 HTTPS。
+
+HTTPS 配置会把 8080 和数据库端口绑定到本机，同时启用 Secure 会话 Cookie。
+成功后移除安全组中的公网 8080 放行规则，80/443 保持可达以便验证及续期。
+`caddy_data` 卷保存证书和账户信息，不要删除。
+如果 80/443 已有其他服务，先处理端口归属，不能直接启动第二个占用相同端口的服务。
+
 ## CLI 管理主播
 
 ```bash

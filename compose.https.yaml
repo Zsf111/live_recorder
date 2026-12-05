@@ -1,0 +1,24 @@
+# Requires Docker Compose 2.24.4+ for !override.
+services:
+  live-recorder:
+    ports: !override
+      - "127.0.0.1:8080:5000"
+      - "127.0.0.1:${DB_EXPOSE_PORT:-5432}:5432"
+    environment:
+      SESSION_COOKIE_SECURE: "true"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?请设置服务器公网 IP}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

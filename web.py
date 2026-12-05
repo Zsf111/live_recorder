@@ -9,6 +9,11 @@ import psycopg2
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", os.urandom(24).hex())
+app.config.update(
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
 _web_pw = os.environ.get("WEB_PASSWORD") or os.environ.get("DB_PASSWORD")
 if not _web_pw:
     raise RuntimeError("WEB_PASSWORD or DB_PASSWORD must be set")
