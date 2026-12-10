@@ -43,8 +43,8 @@ python3 /app/init_db.py
 # Trap termination signals to cleanly stop PostgreSQL
 cleanup() {
     trap - SIGTERM SIGINT
-    kill "$web_pid" "$monitor_pid" 2>/dev/null || true
-    wait "$web_pid" "$monitor_pid" 2>/dev/null || true
+    kill "$web_pid" "$monitor_pid" "$audio_pid" 2>/dev/null || true
+    wait "$web_pid" "$monitor_pid" "$audio_pid" 2>/dev/null || true
     echo "[pg] Stopping PostgreSQL..."
     pg_ctl -D "$PGDATA" stop -m fast
     exit "${1:-0}"
@@ -55,6 +55,8 @@ trap cleanup SIGTERM SIGINT
 echo "[app] Starting live monitor..."
 python3 -u /app/monitor.py &
 monitor_pid=$!
+python3 -u /app/audio_worker.py &
+audio_pid=$!
 
 # Start web panel
 echo "[web] Starting Gunicorn on :5000..."
@@ -63,7 +65,7 @@ gunicorn --chdir /app --bind 0.0.0.0:5000 --workers 2 \
 web_pid=$!
 # Restart the container if either long-running application process exits.
 set +e
-wait -n "$monitor_pid" "$web_pid"
+wait -n "$monitor_pid" "$web_pid" "$audio_pid"
 app_status=$?
 set -e
 cleanup "$app_status"

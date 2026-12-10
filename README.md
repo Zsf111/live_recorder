@@ -155,7 +155,11 @@ docker exec live_recorder python3 /app/add_streamer.py rm -id 11899478
 | `DB_PORT` | 数据库端口 | 5432 |
 | `HTTP_PROXY` | Twitch 代理 | 空（不用） |
 | `DOWNLOAD_DIR` | 录播输出路径 | downloads |
-| `RECORD_RETENTION_DAYS` | 录播记录保留天数 | 7 |
+| `RECORD_RETENTION_DAYS` | 记录及视频、音频保留天数 | 30 |
+
+每小时清理结束时间超过保留期的记录及对应文件，跳过等待或正在转换的任务。
+`downloads/completed/` 中无数据库关联的媒体文件，按最后修改时间保留 30 天后清理。
+文件删除不可恢复，请提前下载需要保存的录播；累计统计不会被清除。
 
 ## 本地同步
 

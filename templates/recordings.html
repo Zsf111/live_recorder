@@ -3,7 +3,8 @@
 {% block content %}
 <h1>录播历史</h1>
 <p class="muted mb">最近 100 条记录 · {{ summary }}</p>
-<div class="table-wrap">
+<p class="muted mb" id="audio-update-status" role="status"></p>
+<div class="table-wrap" id="recordings-table">
 <table>
   <thead>
     <tr><th>时间</th><th>主播</th><th>文件</th><th>时长</th><th>状态</th><th>音频</th><th>下载</th><th>操作</th></tr>
@@ -30,7 +31,13 @@
         {% endif %}
       </td>
       <td data-label="音频">
-        {% if r.has_audio %}
+        {% if r.audio_status == 'QUEUED' %}
+          <span class="badge badge-offline">等待转换</span>
+        {% elif r.audio_status == 'RUNNING' %}
+          <span class="badge badge-live">转换中</span>
+        {% elif r.audio_status == 'FAILED' %}
+          <span class="badge badge-recording" title="{{ r.audio_error or '请重试' }}">转换失败</span>
+        {% elif r.has_audio %}
           <span class="badge badge-success">已转</span>
         {% else %}
           <span class="badge badge-offline">-</span>
@@ -45,14 +52,16 @@
         {% endif %}
       </td>
       <td data-label="操作">
-        {% if r.completed and not r.has_audio %}
+        {% if r.completed and not r.has_audio and r.audio_status not in ['QUEUED', 'RUNNING'] %}
           <form method="POST" action="/api/recordings/convert/{{ r.id }}" style="display:inline" onsubmit="return confirm('提取音频？')">
-            <button class="btn btn-sm" type="submit">转音频</button>
+            <button class="btn btn-sm" type="submit">{{ '重试' if r.audio_status == 'FAILED' else '转音频' }}</button>
           </form>
         {% endif %}
+        {% if r.audio_status not in ['QUEUED', 'RUNNING'] %}
         <form method="POST" action="/api/recordings/delete/{{ r.id }}" style="display:inline" onsubmit="return confirm('确认删除这条记录及文件？')">
           <button class="btn btn-sm btn-danger" type="submit">删除</button>
         </form>
+        {% endif %}
       </td>
     </tr>
   {% endfor %}
@@ -62,4 +71,33 @@
 {% if not recordings %}
   <p class="muted" style="margin-top:20px;">暂无录播记录。</p>
 {% endif %}
+<script>
+  (function () {
+    async function updateAudio() {
+      var timeout;
+      try {
+        if (document.hidden) return;
+        var controller = new AbortController();
+        timeout = setTimeout(function () { controller.abort(); }, 15000);
+        var response = await fetch('/recordings', {cache: 'no-store', signal: controller.signal});
+        if (response.redirected) throw new Error('Login required');
+        if (!response.ok) throw new Error('Update failed');
+        var page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        var next = page.getElementById('recordings-table');
+        if (!next) throw new Error('Missing table');
+        var current = document.getElementById('recordings-table');
+        if (!current.contains(document.activeElement) && current.innerHTML !== next.innerHTML) {
+          current.replaceChildren.apply(current, Array.from(next.childNodes));
+        }
+        document.getElementById('audio-update-status').textContent = '';
+      } catch (error) {
+        document.getElementById('audio-update-status').textContent = '状态更新失败，请检查网络或重新登录';
+      } finally {
+        clearTimeout(timeout);
+        setTimeout(updateAudio, 5000);
+      }
+    }
+    setTimeout(updateAudio, 5000);
+  }());
+</script>
 {% endblock %}

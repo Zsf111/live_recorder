@@ -60,6 +60,12 @@ def init_database() -> None:
         """)
 
         # 累计统计表：单行累加（id 恒为 1），不随 t_record_log 的 7 天清理而丢失
+        cursor.execute("""
+            ALTER TABLE t_record_log
+            ADD COLUMN IF NOT EXISTS audio_status TEXT,
+            ADD COLUMN IF NOT EXISTS audio_error TEXT
+        """)
+
         create_stats_table_query = """
         CREATE TABLE IF NOT EXISTS t_record_stats (
             id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),

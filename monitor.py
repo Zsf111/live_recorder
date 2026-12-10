@@ -9,7 +9,9 @@ import psycopg2
 
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "downloads")
 PROXY = os.environ.get("HTTP_PROXY", "")
-RECORD_RETENTION_DAYS = int(os.environ.get("RECORD_RETENTION_DAYS", "7"))
+RECORD_RETENTION_DAYS = int(os.environ.get("RECORD_RETENTION_DAYS", "30"))
+if RECORD_RETENTION_DAYS < 1:
+    raise ValueError("RECORD_RETENTION_DAYS must be positive")
 
 # {room_id: {"process": Popen, "log_id": int, "file_path": str}}
 recording_processes = {}
@@ -258,19 +260,77 @@ def cleanup_old_records() -> None:
     from datetime import timedelta
 
     cutoff = datetime.now() - timedelta(days=RECORD_RETENTION_DAYS)
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        "DELETE FROM t_record_log WHERE end_time IS NOT NULL AND end_time < %s",
-        (cutoff,),
-    )
-    deleted = cur.rowcount
-    conn.commit()
-    cur.close()
-    conn.close()
+    root = os.path.realpath(DOWNLOAD_DIR)
 
-    if deleted:
-        print(f"[Cleanup] Removed {deleted} old records (retention: {RECORD_RETENTION_DAYS}d)")
+    def remove_media(path):
+        if not path:
+            return
+        resolved = os.path.realpath(path)
+        if os.path.commonpath([root, resolved]) != root or resolved == root or os.path.islink(path):
+            raise ValueError(f"Refusing cleanup outside download directory: {path}")
+        try:
+            os.remove(path)
+            print(f"[Cleanup] Deleted media: {path}")
+        except FileNotFoundError:
+            pass
+
+    conn = _connect()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                # Prevent enqueue/delete races while checking file ownership.
+                cur.execute("LOCK TABLE t_record_log IN SHARE ROW EXCLUSIVE MODE")
+                cur.execute("""
+                    SELECT id, file_path, audio_path FROM t_record_log
+                    WHERE end_time < %s AND status <> 'RECORDING'
+                    AND COALESCE(audio_status, '') NOT IN ('QUEUED', 'RUNNING')
+                """, (cutoff,))
+                expired = cur.fetchall()
+                cur.execute("SELECT id, file_path, audio_path FROM t_record_log")
+                records = cur.fetchall()
+                for rec_id, video, audio in expired:
+                    paths = [path for path in (video, audio) if path]
+                    shared = any(
+                        other_id != rec_id and any(
+                            os.path.realpath(path) == os.path.realpath(other)
+                            for path in paths for other in (other_video, other_audio) if other
+                        ) for other_id, other_video, other_audio in records
+                    )
+                    if shared:
+                        print(f"[Cleanup] Skipping shared files for record {rec_id}")
+                        continue
+                    try:
+                        for path in paths:
+                            remove_media(path)
+                    except (OSError, ValueError) as error:
+                        print(f"[Cleanup] Retaining record {rec_id}: {error}")
+                        continue
+                    cur.execute("DELETE FROM t_record_log WHERE id=%s", (rec_id,))
+
+                # Historical orphan files have no end_time: use their last modification.
+                cur.execute("SELECT file_path, audio_path FROM t_record_log")
+                referenced = set()
+                for video, audio in cur.fetchall():
+                    for path in (video, audio):
+                        if path:
+                            referenced.add(os.path.realpath(path))
+                    if video:
+                        referenced.add(os.path.realpath(os.path.splitext(video)[0] + '.m4a'))
+                completed = os.path.join(DOWNLOAD_DIR, 'completed')
+                if os.path.isdir(completed) and not os.path.islink(completed):
+                    with os.scandir(completed) as entries:
+                        for entry in entries:
+                            if (not entry.is_file(follow_symlinks=False)
+                                or os.path.splitext(entry.name)[1].lower() not in ('.mp4', '.m4a', '.mkv', '.flv')
+                                or os.path.realpath(entry.path) in referenced
+                                or entry.stat(follow_symlinks=False).st_mtime >= cutoff.timestamp()):
+                                continue
+                            try:
+                                remove_media(entry.path)
+                            except (OSError, ValueError) as error:
+                                print(f"[Cleanup] Retaining orphan {entry.name}: {error}")
+    finally:
+        conn.close()
 
 
 def report_current_status(streamers: list[tuple[Any, ...]]) -> None:
