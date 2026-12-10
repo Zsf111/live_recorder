@@ -2,8 +2,9 @@ import os
 import subprocess
 from datetime import datetime
 from functools import wraps
+from urllib.parse import quote
 
-from flask import Flask, render_template, request, redirect, url_for, session, send_file, abort
+from flask import Flask, render_template, request, redirect, url_for, session, send_file, abort, Response
 
 import psycopg2
 
@@ -240,10 +241,20 @@ def download_file(subpath):
     file_path = os.path.join(DOWNLOAD_DIR, safe)
     real_download = os.path.realpath(DOWNLOAD_DIR)
     real_file = os.path.realpath(file_path)
-    if not real_file.startswith(real_download):
+    if os.path.commonpath([real_download, real_file]) != real_download:
         abort(403)
     if not os.path.isfile(file_path):
         abort(404)
+    if os.environ.get("CADDY_DOWNLOADS", "false").lower() == "true":
+        relative = os.path.relpath(real_file, real_download).replace(os.sep, "/")
+        response = Response(status=200)
+        response.headers["X-Accel-Redirect"] = "/" + quote(relative, safe="/")
+        response.headers["Content-Disposition"] = (
+            "attachment; filename=download; filename*=UTF-8''"
+            + quote(os.path.basename(real_file), safe="")
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
     return send_file(file_path, as_attachment=True)
 
 

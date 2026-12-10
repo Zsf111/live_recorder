@@ -10,5 +10,16 @@ https://{$PUBLIC_IP} {
             profile shortlived
         }
     }
-    reverse_proxy live-recorder:5000
+    reverse_proxy live-recorder:5000 {
+        @download header X-Accel-Redirect *
+        handle_response @download {
+            route {
+                root * /srv/downloads
+                rewrite * {rp.header.X-Accel-Redirect}
+                header Content-Disposition {rp.header.Content-Disposition}
+                header Cache-Control "private, no-store"
+                file_server
+            }
+        }
+    }
 }

@@ -136,6 +136,25 @@ HTTPS 配置会把 8080 和数据库端口绑定到本机，同时启用 Secure 
 
 ## CLI 管理主播
 
+### HTTPS 大文件下载
+
+HTTPS 部署使用 `CADDY_DOWNLOADS=true`：Flask 只验证登录、检查文件路径，
+Caddy 在收到上游内部响应头后才提供文件，支持 Range 断点续传。
+下载目录只读挂载到 Caddy，没有独立公开的静态文件入口。
+不启用 HTTPS Compose 时保留 Flask 下载方式。
+
+此功能首次部署后，在服务器运行下面命令，确保新挂载和 Caddyfile 生效：
+
+```bash
+cd /root/live_recorder
+docker compose up -d --no-deps --force-recreate caddy
+docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile
+```
+
+用无痕窗口访问下载链接应跳转登录；登录后测试中文文件名、大文件连续下载及暂停后恢复。
+若修改了应用的 DOWNLOAD_DIR，Caddy 的 `/srv/downloads` 挂载也必须指向同一实际目录。
+
+
 ```bash
 docker exec live_recorder python3 /app/add_streamer.py add -id 11899478 -n OLDnannan -p bilibili
 docker exec live_recorder python3 /app/add_streamer.py ls

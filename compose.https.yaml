@@ -6,6 +6,7 @@ services:
       - "127.0.0.1:${DB_EXPOSE_PORT:-5432}:5432"
     environment:
       SESSION_COOKIE_SECURE: "true"
+      CADDY_DOWNLOADS: "true"
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -16,6 +17,7 @@ services:
       PUBLIC_IP: ${PUBLIC_IP:?请设置服务器公网 IP}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./downloads:/srv/downloads:ro
       - caddy_data:/data
       - caddy_config:/config
 
