@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import time
+import tempfile
 from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, jsonify, render_template, request, session
@@ -15,13 +16,25 @@ ROOT = os.path.join(os.environ.get('DOWNLOAD_DIR', 'downloads'), 'links')
 
 
 def normalize(text):
-    match = re.search(r'https?://(?:www\.|m\.)?bilibili\.com/video/(BV[A-Za-z0-9]{10}|av[0-9]+)(?=[/?#\s]|$)([^\s]*)', text)
-    if not match:
-        raise ValueError('请粘贴包含 Bilibili 视频网址的分享内容')
-    page = parse_qs(urlsplit(match.group(0)).query).get('p', ['1'])[0]
-    if not page.isdigit() or not 1 <= int(page) <= 10000:
-        raise ValueError('分 P 参数无效')
-    return 'https://www.bilibili.com/video/' + match.group(1) + '?p=' + str(int(page))
+    for candidate in re.findall(r'https?://[^\s<>"\u300c\u300d]+', text):
+        try:
+            url = urlsplit(candidate.rstrip('。，、；）)]}'))
+            if url.hostname not in ('bilibili.com', 'www.bilibili.com', 'm.bilibili.com'):
+                continue
+            if url.username or url.password or url.port not in (None, 80, 443):
+                continue
+        except ValueError:
+            continue
+        params = parse_qs(url.query)
+        match = re.fullmatch(r'/video/(BV[A-Za-z0-9]{10}|av[0-9]+)/?', url.path)
+        video_id = match.group(1) if match else params.get('bvid', [''])[0]
+        if not re.fullmatch(r'BV[A-Za-z0-9]{10}|av[0-9]+', video_id):
+            continue
+        page = params.get('p', ['1'])[0]
+        if not re.fullmatch(r'[0-9]{1,5}', page) or not 1 <= int(page) <= 10000:
+            raise ValueError('分 P 参数无效')
+        return 'https://www.bilibili.com/video/' + video_id + '?p=' + str(int(page))
+    raise ValueError('请粘贴包含视频地址或 bvid 参数的 Bilibili 分享内容')
 
 
 def query(sql, params=(), fetch=False):
@@ -98,8 +111,19 @@ def process(task):
             options.update(format='bestaudio[ext=m4a]/bestaudio', postprocessors=[{'key': 'FFmpegExtractAudio', 'preferredcodec': 'm4a'}])
         else:
             options.update(format='bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]', merge_output_format='mp4')
-    with YoutubeDL(options) as downloader:
-        info = downloader.extract_info(task['url'], download=not metadata)
+    # yt-dlp writes updated cookies on exit. Use a private temporary copy so
+    # the mounted credentials remain read-only and never enter downloads.
+    with tempfile.TemporaryDirectory(prefix='bilibili-session-') as temporary:
+        cookie_file = os.environ.get('BILIBILI_COOKIE_FILE', '')
+        if cookie_file:
+            if not os.path.isfile(cookie_file) or not os.access(cookie_file, os.R_OK):
+                raise ValueError('Bilibili Cookie 文件不存在或不可读取，请检查服务器配置')
+            copied = os.path.join(temporary, 'cookies.txt')
+            shutil.copyfile(cookie_file, copied)
+            os.chmod(copied, 0o600)
+            options['cookiefile'] = copied
+        with YoutubeDL(options) as downloader:
+            info = downloader.extract_info(task['url'], download=not metadata)
     if info.get('_type') in ('playlist', 'multi_video') or info.get('is_live'):
         raise ValueError('请提供单个已发布视频或指定分 P')
     if metadata:

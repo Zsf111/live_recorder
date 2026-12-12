@@ -1,5 +1,7 @@
 # Secrets
 .env
+cookies/
+*cookies*.txt
 
 # Python
 __pycache__/

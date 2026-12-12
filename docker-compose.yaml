@@ -14,9 +14,11 @@ services:
       WEB_PASSWORD: ${WEB_PASSWORD:-${DB_PASSWORD}}
       SECRET_KEY: ${SECRET_KEY:?请在 .env 中设置固定的随机 SECRET_KEY}
       RECORD_RETENTION_DAYS: ${RECORD_RETENTION_DAYS:-30}
+      BILIBILI_COOKIE_FILE: ${BILIBILI_COOKIE_FILE:-}
     volumes:
       - ./postgres_data:/var/lib/postgresql/data
       - ./downloads:/app/downloads
+      - ./cookies:/run/recorder-cookies:ro
     restart: always
     logging:
       driver: "json-file"

@@ -2,67 +2,17 @@
 {% block title %}主播管理 - Live Recorder{% endblock %}
 {% block content %}
 <h1>主播管理</h1>
-
-<div class="card mb">
-  <form method="post" action="/api/streamers/add" class="flex-row">
-    <input type="text" name="room_id" placeholder="房间号" required>
-    <input type="text" name="name" placeholder="主播名称" required>
-    <select name="platform">
-      <option value="bilibili">Bilibili</option>
-      <option value="twitch">Twitch</option>
-    </select>
-    <button type="submit" class="btn btn-primary">添加</button>
-  </form>
-</div>
-
-<div class="table-wrap">
-<table>
-  <thead>
-    <tr><th>房间号</th><th>名称</th><th>平台</th><th>状态</th><th>监控</th><th>近7天</th><th>操作</th></tr>
-  </thead>
-  <tbody>
-  {% for s in streamers %}
-    <tr>
-      <td data-label="房间号">{{ s[0] }}</td>
-      <td data-label="名称">
-        <form method="post" action="/api/streamers/edit" class="flex-row" style="display:inline-flex;">
-          <input type="hidden" name="room_id" value="{{ s[0] }}">
-          <input type="text" name="name" value="{{ s[1] }}" style="width:100px;">
-          <button type="submit" class="btn btn-sm">改</button>
-        </form>
-      </td>
-      <td data-label="平台">{{ s[2] }}</td>
-      <td data-label="状态">
-        {% if s[4] == 'RECORDING' %}
-          <span class="badge badge-recording">录制中</span>
-        {% else %}
-          <span class="badge badge-offline">离线</span>
-        {% endif %}
-      </td>
-      <td data-label="监控">
-        <form method="post" action="/api/streamers/edit" style="display:inline;">
-          <input type="hidden" name="room_id" value="{{ s[0] }}">
-          <input type="hidden" name="monitor" value="{{ '0' if s[3] else '1' }}">
-          {% if s[3] %}
-            <button class="btn btn-sm" title="关闭监控">✓</button>
-          {% else %}
-            <button class="btn btn-sm" style="color:var(--muted);" title="开启监控">✗</button>
-          {% endif %}
-        </form>
-      </td>
-      <td data-label="近 7 天" class="muted">{{ recent_stats.get(s[0], '-') }}</td>
-      <td data-label="操作">
-        <form method="post" action="/api/streamers/delete" style="display:inline;" onsubmit="return confirm('确认删除 {{ s[1] }}？')">
-          <input type="hidden" name="room_id" value="{{ s[0] }}">
-          <button class="btn btn-sm btn-danger">删</button>
-        </form>
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% if not streamers %}
-  <p class="muted" style="margin-top:20px;">还没有添加主播，用上面的表单添加一个。</p>
-{% endif %}
+<details class="card mb"><summary style="cursor:pointer;min-height:32px;">添加主播</summary>
+<form method="post" action="/api/streamers/add" class="flex-row" style="margin-top:16px;">
+<input name="room_id" placeholder="房间号" required aria-label="房间号">
+<input name="name" placeholder="主播名称" required aria-label="主播名称">
+<select name="platform" aria-label="平台"><option value="bilibili">Bilibili</option><option value="twitch">Twitch</option></select>
+<button class="btn btn-primary">添加</button>
+</form></details>
+{% for s in streamers %}
+<a class="streamer-summary" href="{{ url_for('streamer_detail', room_id=s[0]) }}">
+<div><strong>{{ s[1] }}</strong><p class="muted">{{ s[2] }} · {{ '监控中' if s[3] else '已暂停监控' }}</p></div>
+<span class="{{ 'badge badge-recording' if s[4] == 'RECORDING' else 'muted' }}">{{ '录制中' if s[4] == 'RECORDING' else '查看详情' }}</span>
+</a>
+{% else %}<p class="muted">暂无主播，展开上方表单添加。</p>{% endfor %}
 {% endblock %}

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}{{ s[1] }} - Live Recorder{% endblock %}
+{% block content %}
+<div class="breadcrumbs" aria-label="面包屑"><a href="{{ '/' if origin == 'dashboard' else '/streamers' }}">{{ '仪表盘' if origin == 'dashboard' else '主播管理' }}</a><span aria-hidden="true">/</span><span aria-current="page">{{ s[1] }}</span></div>
+<h1>{{ s[1] }}</h1>
+<p class="muted mb">{{ s[2] }} · 房间 {{ s[0] }} · {{ '录制中' if s[4] == 'RECORDING' else '离线' }}</p>
+<section class="card">
+<form method="post" action="/api/streamers/edit">
+<input type="hidden" name="room_id" value="{{ s[0] }}">
+<input type="hidden" name="return_detail" value="1"><input type="hidden" name="origin" value="{{ origin }}">
+<label for="streamer-name">名称</label>
+<div class="flex-row mb" style="margin-top:8px;"><input id="streamer-name" name="name" value="{{ s[1] }}" required maxlength="100"><button class="btn" type="submit">保存名称</button></div>
+</form>
+<form method="post" action="/api/streamers/edit" class="flex-row">
+<input type="hidden" name="return_detail" value="1"><input type="hidden" name="origin" value="{{ origin }}">
+<input type="hidden" name="room_id" value="{{ s[0] }}"><input type="hidden" name="monitor" value="{{ '0' if s[3] else '1' }}">
+<span class="muted">{{ '监控中' if s[3] else '监控已关闭' }}</span><button type="submit" class="btn">{{ '暂停监控' if s[3] else '开启监控' }}</button>
+</form>
+</section>
+<h2 style="font-size:17px;margin:24px 0 12px;">最近录播</h2>
+{% for r in recordings %}<div class="streamer-summary"><div><strong>{{ r[1].strftime('%m-%d %H:%M') }}</strong><p class="muted">{{ '完成' if r[3] == 'SUCCESS' else ('录制中' if r[3] == 'RECORDING' else r[3]) }}</p></div><a class="btn" href="/recordings">查看录播</a></div>
+{% else %}<p class="muted">暂无录播记录</p>{% endfor %}
+<details style="margin-top:32px;"><summary class="muted" style="padding:16px 0;">更多操作</summary><form method="post" action="/api/streamers/delete" onsubmit="return confirm('确认移除该主播的监控配置？已有录播会保留。')"><input type="hidden" name="room_id" value="{{ s[0] }}"><button type="submit" class="btn btn-danger">移除主播</button></form></details>
+{% endblock %}

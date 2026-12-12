@@ -146,6 +146,24 @@ def streamers_page():
     return render_template("streamers.html", streamers=streamers, recent_stats=recent_stats)
 
 
+@app.route("/streamers/<room_id>", methods=["GET"], endpoint="streamer_detail")
+@login_required
+def streamer_detail(room_id):
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT room_id, streamer_name, platform, is_monitored, current_status FROM t_streamer_config WHERE room_id=%s", (room_id,))
+            streamer = cur.fetchone()
+            if not streamer:
+                abort(404)
+            cur.execute("SELECT id, start_time, end_time, status FROM t_record_log WHERE room_id=%s ORDER BY start_time DESC LIMIT 20", (room_id,))
+            recordings = cur.fetchall()
+    finally:
+        conn.close()
+    origin = 'dashboard' if request.args.get('from') == 'dashboard' else 'streamers'
+    return render_template('streamer_detail.html', s=streamer, recordings=recordings, origin=origin)
+
+
 @app.route("/api/streamers/add", methods=["POST"])
 @login_required
 def api_add_streamer():
@@ -187,6 +205,9 @@ def api_edit_streamer():
     conn.commit()
     cur.close()
     conn.close()
+    if request.form.get('return_detail') == '1':
+        origin = 'dashboard' if request.form.get('origin') == 'dashboard' else 'streamers'
+        return redirect(url_for('streamer_detail', room_id=room_id, **{'from': origin}))
     return redirect(url_for("streamers_page"))
 
 
