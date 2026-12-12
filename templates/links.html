@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block title %}链接下载 - Live Recorder{% endblock %}
+{% block content %}
+<style>
+.link-shell{max-width:640px;margin:auto}.link-shell textarea{width:100%;min-height:130px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:16px;resize:vertical}.link-shell .btn{min-height:48px}.link-shell h2{font-size:17px;margin:28px 0 8px}.link-task{padding:22px 0;border-bottom:1px solid var(--line)}.link-task h3{font-size:16px;overflow-wrap:anywhere;margin-bottom:8px}.link-task .flex-row{margin-top:14px}.link-task select{min-height:48px}.link-shell label{display:block;margin-bottom:10px}.link-shell .submit-link{width:100%;margin-top:12px}
+</style>
+<div class="link-shell">
+<h1>链接下载</h1>
+<form id="link-form"><label for="share-text">Bilibili 链接或分享文案</label><textarea id="share-text" required maxlength="10000" placeholder="粘贴链接或整段分享内容"></textarea><button class="btn btn-primary submit-link">解析链接</button></form>
+<p id="link-feedback" class="muted" role="status"></p>
+<h2>最近任务</h2><div id="link-tasks"></div>
+</div>
+<script>
+(function () {
+  var tasks = document.getElementById('link-tasks');
+  var feedback = document.getElementById('link-feedback');
+  var busy = false;
+  var labels = {NEW:'等待解析',PARSING:'解析中',READY:'请选择下载格式',QUEUED:'等待下载',RUNNING:'下载中',SUCCESS:'已完成',FAILED:'失败'};
+  async function api(path, body) {
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 15000);
+    try {
+      var response = await fetch(path, {method:body ? 'POST':'GET',headers:{'Content-Type':'application/json'},body:body ? JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal});
+      var data = await response.json();
+      if (!response.ok) throw new Error(data.error || '请求失败');
+      return data;
+    } finally { clearTimeout(timeout); }
+  }
+  function text(tag, value, className) {
+    var element = document.createElement(tag);
+    element.textContent = value;
+    if (className) element.className = className;
+    return element;
+  }
+  async function refresh() {
+    if (busy || document.hidden || tasks.contains(document.activeElement)) return;
+    var rows = await api('/api/links');
+    tasks.replaceChildren();
+    if (!rows.length) tasks.append(text('p','暂无下载任务','muted'));
+    rows.forEach(function (task) {
+      var row = text('article','','link-task');
+      row.append(text('h3',task.title || task.url));
+      var state = labels[task.status] || task.status;
+      if (task.status === 'RUNNING') state += ' · ' + task.progress + '%';
+      if (task.size) state += ' · ' + (task.size / 1048576).toFixed(1) + ' MB';
+      row.append(text('p',state,'muted'));
+      if (task.error) row.append(text('p',task.error,'muted'));
+      if (task.status === 'READY' || task.status === 'FAILED') {
+        var actions = text('div','','flex-row');
+        var select = document.createElement('select'); select.setAttribute('aria-label','下载格式');
+        [['audio','音频 · M4A'],['video','视频 · MP4']].forEach(function (pair) { var option = text('option',pair[1]); option.value=pair[0]; select.append(option); });
+        var button = text('button',task.status === 'FAILED' ? '重试下载':'下载到服务器','btn');
+        button.addEventListener('click',async function () {
+          button.disabled=true;
+          try { await api('/api/links/'+task.id+'/start',{type:select.value}); button.blur(); await refresh(); }
+          catch (error) {feedback.textContent=error.message;button.disabled=false;}
+        });
+        actions.append(select,button); row.append(actions);
+      }
+      if (task.status === 'SUCCESS') {
+        var download = text('a','下载文件','btn');
+        download.href='/download/links/'+task.filename.split('/').map(encodeURIComponent).join('/');row.append(download);
+      }
+      tasks.append(row);
+    });
+  }
+  document.getElementById('link-form').addEventListener('submit',async function (event) {
+    event.preventDefault();busy=true;
+    var button=event.target.querySelector('button');button.disabled=true;
+    try {await api('/api/links',{text:document.getElementById('share-text').value});document.getElementById('share-text').value='';feedback.textContent='已提交解析';}
+    catch(error){feedback.textContent=error.message;}
+    finally{busy=false;button.disabled=false;refresh().catch(function(error){feedback.textContent=error.message;});}
+  });
+  async function poll(){try{await refresh();}catch(error){feedback.textContent=error.message;}setTimeout(poll,5000);}
+  poll();
+}());
+</script>
+{% endblock %}

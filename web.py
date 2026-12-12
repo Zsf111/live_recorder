@@ -9,6 +9,8 @@ from flask import Flask, render_template, request, redirect, url_for, session, s
 import psycopg2
 
 app = Flask(__name__)
+from link_downloads import links
+app.register_blueprint(links)
 app.secret_key = os.environ.get("SECRET_KEY", os.urandom(24).hex())
 app.config.update(
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true",

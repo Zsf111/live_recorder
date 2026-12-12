@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import time
+import threading
 
 from init_db import _connect
 
@@ -43,6 +44,8 @@ def convert(rec_id, source):
 
 
 def main():
+    from link_downloads import worker
+    threading.Thread(target=worker, name='link-downloads', daemon=True).start()
     # One consumer per container. Interrupted jobs survive deployment and retry.
     execute("UPDATE t_record_log SET audio_status='QUEUED' WHERE audio_status='RUNNING'")
     while True:

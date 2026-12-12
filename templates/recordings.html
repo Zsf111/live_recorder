@@ -1,6 +1,30 @@
 {% extends "base.html" %}
 {% block title %}录播历史 - Live Recorder{% endblock %}
 {% block content %}
+<style>
+  .recording-sheet { width: min(460px, calc(100% - 32px)); max-height: 85dvh; overflow-y: auto; margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+  .recording-sheet::backdrop { background: rgb(0 0 0 / .35); }
+  .recording-sheet h2 { font-size: 20px; margin-bottom: 12px; }
+  .recording-sheet .btn { min-height: 48px; width: 100%; margin-top: 12px; }
+  .recording-sheet form { display: block !important; }
+  .recording-sheet summary { padding: 16px 0; cursor: pointer; color: var(--muted); }
+  .recording-sheet .sheet-filename { overflow-wrap: anywhere; margin-bottom: 16px; }
+  @media (max-width: 600px) {
+    #recordings-table tbody { gap: 0; }
+    #recordings-table tr { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 20px 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; }
+    #recordings-table td { display: block; padding: 0; border: 0; font-size: 13px; }
+    #recordings-table td::before { display: none; }
+    #recordings-table td[data-label="主播"] { grid-column: 1; grid-row: 1; font-size: 16px; font-weight: 650; }
+    #recordings-table td[data-label="时间"] { grid-column: 1; grid-row: 2; color: var(--muted); }
+    #recordings-table td[data-label="时长"] { grid-column: 1; grid-row: 3; color: var(--muted); }
+    #recordings-table td[data-label="文件"], #recordings-table td[data-label="状态"] { display: none; }
+    #recordings-table td[data-label="音频"] { grid-column: 1; grid-row: 4; }
+    #recordings-table td[data-label="下载"] { grid-column: 2; grid-row: 1 / 5; align-self: center; }
+    #recordings-table td[data-label="操作"] { height: 0; padding: 0; }
+    #recordings-table .open-download { min-height: 48px; padding-inline: 18px; }
+    .recording-sheet { width: 100%; max-width: 100%; margin: auto auto 0; border-radius: 16px 16px 0 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); }
+  }
+</style>
 <h1>录播历史</h1>
 <p class="muted mb">最近 100 条记录 · {{ summary }}</p>
 <p class="muted mb" id="audio-update-status" role="status"></p>
@@ -44,24 +68,34 @@
         {% endif %}
       </td>
       <td data-label="下载">
-        {% if r.completed %}
-          <a href="/download/completed/{{ r.filename }}" class="btn btn-sm">视频</a>
-        {% endif %}
-        {% if r.has_audio %}
-          <a href="/download/completed/{{ r.audio_filename }}" class="btn btn-sm">音频</a>
-        {% endif %}
+        <button type="button" class="btn open-download" data-open-sheet="recording-{{ r.id }}" aria-haspopup="dialog">下载 / 操作</button>
       </td>
       <td data-label="操作">
+        <dialog class="recording-sheet" id="recording-{{ r.id }}" aria-labelledby="recording-title-{{ r.id }}">
+        <h2 id="recording-title-{{ r.id }}">下载文件</h2>
+        <p class="muted sheet-filename">{{ r.filename or r.room_id }}</p>
+        {% if r.completed %}
+          <a href="/download/completed/{{ r.filename }}" class="btn">下载视频 · MP4</a>
+        {% endif %}
+        {% if r.has_audio %}
+          <a href="/download/completed/{{ r.audio_filename }}" class="btn">下载音频 · M4A</a>
+        {% endif %}
         {% if r.completed and not r.has_audio and r.audio_status not in ['QUEUED', 'RUNNING'] %}
           <form method="POST" action="/api/recordings/convert/{{ r.id }}" style="display:inline" onsubmit="return confirm('提取音频？')">
-            <button class="btn btn-sm" type="submit">{{ '重试' if r.audio_status == 'FAILED' else '转音频' }}</button>
+            <button class="btn" type="submit">{{ '重试提取音频' if r.audio_status == 'FAILED' else '提取音频' }}</button>
           </form>
         {% endif %}
         {% if r.audio_status not in ['QUEUED', 'RUNNING'] %}
+        <details><summary>更多操作</summary>
         <form method="POST" action="/api/recordings/delete/{{ r.id }}" style="display:inline" onsubmit="return confirm('确认删除这条记录及文件？')">
           <button class="btn btn-sm btn-danger" type="submit">删除</button>
         </form>
+        </details>
+        {% else %}
+        <p class="muted mb">音频{{ '等待转换' if r.audio_status == 'QUEUED' else '转换中' }}，完成后可下载。</p>
         {% endif %}
+        <form method="dialog"><button class="btn">关闭</button></form>
+        </dialog>
       </td>
     </tr>
   {% endfor %}
@@ -73,6 +107,10 @@
 {% endif %}
 <script>
   (function () {
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-open-sheet]');
+      if (button) document.getElementById(button.dataset.openSheet).showModal();
+    });
     async function updateAudio() {
       var timeout;
       try {
@@ -86,7 +124,7 @@
         var next = page.getElementById('recordings-table');
         if (!next) throw new Error('Missing table');
         var current = document.getElementById('recordings-table');
-        if (!current.contains(document.activeElement) && current.innerHTML !== next.innerHTML) {
+        if (!document.querySelector('.recording-sheet[open]') && !current.contains(document.activeElement) && current.innerHTML !== next.innerHTML) {
           current.replaceChildren.apply(current, Array.from(next.childNodes));
         }
         document.getElementById('audio-update-status').textContent = '';

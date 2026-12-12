@@ -60,6 +60,12 @@ def init_database() -> None:
         """)
 
         # 累计统计表：单行累加（id 恒为 1），不随 t_record_log 的 7 天清理而丢失
+        cursor.execute("""CREATE TABLE IF NOT EXISTS t_link_task (
+            id SERIAL PRIMARY KEY, url TEXT NOT NULL, title TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'NEW', media_type TEXT DEFAULT 'audio',
+            progress INTEGER DEFAULT 0, error TEXT, filename TEXT, size BIGINT,
+            duration DOUBLE PRECISION, created_at TIMESTAMPTZ DEFAULT NOW()
+        )""")
         cursor.execute("""
             ALTER TABLE t_record_log
             ADD COLUMN IF NOT EXISTS audio_status TEXT,
