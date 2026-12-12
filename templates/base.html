@@ -32,6 +32,24 @@
   .nav-links { display: flex; align-items: center; gap: 8px; }
   .nav-toggle { display: none; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
   .nav-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mobile-dock { display: none; }
+  @media (max-width: 600px) {
+    body:has(.mobile-dock) .container { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+    .mobile-dock { position: fixed; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; width: max-content; max-width: calc(100vw - 32px); padding: 8px; border: 1px solid rgb(255 255 255 / .75); border-radius: 36px; background: rgb(250 250 248 / .88); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); box-shadow: 0 8px 28px rgb(0 0 0 / .12), inset 0 1px 0 rgb(255 255 255 / .5); }
+    :root[data-theme="dark"] .mobile-dock { background: rgb(35 35 38 / .92); border-color: rgb(255 255 255 / .18); box-shadow: 0 8px 28px rgb(0 0 0 / .3); }
+    .dock-link { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 62px; min-height: 58px; padding: 6px 2px 10px; border-radius: 28px; color: var(--muted); text-decoration: none; font-size: 10px; line-height: 1.2; }
+    .dock-link svg { width: 22px; height: 22px; }
+    .dock-link[aria-current="page"] { color: var(--accent); background: var(--surface-2); }
+    .dock-link[aria-current="page"]::after { content: ''; position: absolute; bottom: 4px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+    .dock-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    body:has(dialog[open]) .mobile-dock, body:has(input:focus) .mobile-dock, body:has(textarea:focus) .mobile-dock, body:has(select:focus) .mobile-dock { display: none; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .mobile-dock { background: var(--surface) !important; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .mobile-dock { background: var(--surface) !important; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
   .menu-icon { display: grid; gap: 5px; width: 18px; }
   .menu-icon span { height: 1px; width: 18px; background: currentColor; }
   .container { max-width: 1100px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
@@ -197,6 +215,20 @@
 <div class="container">
 {% block content %}{% endblock %}
 </div>
+{% if session.logged_in %}
+<div class="mobile-dock" role="navigation" aria-label="快捷导航">
+{% set dock_items = [('/', '概览', 'overview'), ('/streamers', '主播', 'streamers'), ('/recordings', '录播', 'recordings'), ('/links', '链接下载', 'links')] %}
+{% for href, label, icon in dock_items %}
+<a class="dock-link" href="{{ href }}" {% if request.path == href or (href == '/streamers' and request.path.startswith('/streamers/')) %}aria-current="page"{% endif %}>
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+{% if icon == 'overview' %}<rect x="4" y="4" width="6" height="8" rx="1"/><rect x="14" y="4" width="6" height="4" rx="1"/><rect x="4" y="16" width="6" height="4" rx="1"/><rect x="14" y="12" width="6" height="8" rx="1"/>
+{% elif icon == 'streamers' %}<circle cx="9" cy="7" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 4a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-4-5.65"/>
+{% elif icon == 'recordings' %}<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>
+{% else %}<path d="m10 13 4-2M9 14l-1 1a4.24 4.24 0 0 1-6-6l3-3a4.24 4.24 0 0 1 6 0M15 10l1-1a4.24 4.24 0 0 1 6 6l-3 3a4.24 4.24 0 0 1-6 0"/>{% endif %}
+</svg><span>{{ label }}</span></a>
+{% endfor %}
+</div>
+{% endif %}
 <script>
   (function () {
     var root = document.documentElement;
