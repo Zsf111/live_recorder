@@ -13,12 +13,17 @@
   <div class="stat-card"><div class="stat-value">{{ streamers|length }}</div><div class="stat-label">监控主播</div></div>
 </div>
 <div id="streamer-overview" data-live-region>
+<div class="desktop-only table-wrap"><table><thead><tr><th>主播</th><th>房间号</th><th>平台</th><th>状态</th><th>监控</th></tr></thead><tbody>
+{% for s in streamers %}<tr><td>{{ s[1] }}</td><td>{{ s[0] }}</td><td>{{ s[2] }}</td><td><span class="badge {{ 'badge-recording' if s[3] == 'RECORDING' else 'badge-offline' }}">{{ '录制中' if s[3] == 'RECORDING' else '离线' }}</span></td><td><span class="badge {{ 'badge-success' if s[4] else 'badge-offline' }}">{{ '监控中' if s[4] else '已关闭' }}</span></td></tr>{% endfor %}
+</tbody></table></div>
+<div class="mobile-only">
 {% for s in streamers %}
 <a class="streamer-summary" href="{{ url_for('streamer_detail', room_id=s[0], **{'from': 'dashboard'}) }}">
 <div><strong>{{ s[1] }}</strong><p class="muted">{{ s[2] }} · {{ '监控中' if s[4] else '已暂停监控' }}</p></div>
 <span class="{{ 'badge badge-recording' if s[3] == 'RECORDING' else 'muted' }}">{{ '录制中' if s[3] == 'RECORDING' else '离线' }}</span>
 </a>
 {% endfor %}
+</div>
 {% if not streamers %}
   <p class="muted" style="margin-top:20px;">暂无主播，去 <a href="/streamers" style="color:var(--accent);">主播管理</a> 添加</p>
 {% endif %}

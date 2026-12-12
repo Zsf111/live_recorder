@@ -27,6 +27,8 @@
   nav a:hover, nav a.active { color: var(--text); background: var(--surface-2); }
   nav .brand { font-weight: 700; letter-spacing: -.02em; color: var(--text); margin-right: auto; font-size: 15px; flex-shrink: 0; }
   nav .logout { color: var(--danger); }
+  .desktop-only { display: block; }
+  .mobile-only { display: none; }
   .nav-links { display: flex; align-items: center; gap: 8px; }
   .nav-toggle { display: none; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
   .nav-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -108,6 +110,8 @@
   }
 
   @media (max-width: 600px) {
+    .desktop-only { display: none !important; }
+    .mobile-only { display: block; }
     nav { height: auto; min-height: 64px; padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); display: flex; flex-wrap: wrap; gap: 12px; overflow: visible; }
     nav .brand { margin-right: auto; font-size: 16px; }
     nav .version { display: none; }
