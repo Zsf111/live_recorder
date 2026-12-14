@@ -9,7 +9,13 @@
   .recording-sheet form { display: block !important; }
   .recording-sheet summary { padding: 16px 0; cursor: pointer; color: var(--muted); }
   .recording-sheet .sheet-filename { overflow-wrap: anywhere; margin-bottom: 16px; }
+  .desktop-recording-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .desktop-recording-actions form { display: inline-flex; }
+  .desktop-recording-actions .btn { min-height: 34px; }
+  .open-download { display: none; }
   @media (max-width: 600px) {
+    #recordings-table .desktop-recording-actions { display: none; }
+    #recordings-table .open-download { display: inline-flex; }
     #recordings-table tbody { gap: 0; }
     #recordings-table tr { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 20px 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; }
     #recordings-table td { display: block; padding: 0; border: 0; font-size: 13px; }
@@ -68,9 +74,26 @@
         {% endif %}
       </td>
       <td data-label="下载">
+        <div class="desktop-recording-actions">
+          {% if r.completed %}<a href="/download/completed/{{ r.filename }}" class="btn btn-sm">视频</a>{% endif %}
+          {% if r.has_audio %}<a href="/download/completed/{{ r.audio_filename }}" class="btn btn-sm">音频</a>{% endif %}
+          {% if not r.completed and not r.has_audio %}<span class="muted">暂无文件</span>{% endif %}
+        </div>
         <button type="button" class="btn open-download" data-open-sheet="recording-{{ r.id }}" aria-haspopup="dialog">下载 / 操作</button>
       </td>
       <td data-label="操作">
+        <div class="desktop-recording-actions">
+          {% if r.completed and not r.has_audio and r.audio_status not in ['QUEUED', 'RUNNING'] %}
+          <form method="POST" action="/api/recordings/convert/{{ r.id }}" onsubmit="return confirm('提取音频？')">
+            <button class="btn btn-sm" type="submit">{{ '重试' if r.audio_status == 'FAILED' else '转音频' }}</button>
+          </form>
+          {% endif %}
+          {% if r.audio_status not in ['QUEUED', 'RUNNING'] %}
+          <form method="POST" action="/api/recordings/delete/{{ r.id }}" onsubmit="return confirm('确认删除这条记录及文件？')">
+            <button class="btn btn-sm btn-danger" type="submit">删除</button>
+          </form>
+          {% else %}<span class="muted">{{ '等待转换' if r.audio_status == 'QUEUED' else '转换中' }}</span>{% endif %}
+        </div>
         <dialog class="recording-sheet" id="recording-{{ r.id }}" aria-labelledby="recording-title-{{ r.id }}">
         <h2 id="recording-title-{{ r.id }}">下载文件</h2>
         <p class="muted sheet-filename">{{ r.filename or r.room_id }}</p>
