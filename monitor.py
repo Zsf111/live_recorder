@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import time
+import tempfile
 from datetime import datetime
 from typing import Any
 
@@ -223,34 +224,68 @@ def clean_finished_processes() -> None:
 
         # 累计统计：无论 remux/移动是否成功，这场都录过了，时长入账
         duration = max(0.0, (now - info["start_time"]).total_seconds())
-        accumulate_stats(duration)
+        if not info.get('stats_accumulated'):
+            accumulate_stats(duration)
+            info['stats_accumulated'] = True
 
-        # Remux to standard MP4 so QuickTime / default players can open it
-        fixed_path = file_path + ".tmp.mp4"
-        result = subprocess.run(
-            ["ffmpeg", "-i", file_path, "-c", "copy", "-movflags", "+faststart", "-y", fixed_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-        )
-        if result.returncode == 0:
-            os.replace(fixed_path, file_path)
-            print(f"Remuxed {os.path.basename(file_path)} to standard MP4")
-        else:
-            # Keep original file if remux fails; clean up temp if it exists
-            if os.path.exists(fixed_path):
-                os.remove(fixed_path)
-
-        # Move completed file to completed/ subdirectory
-        os.makedirs(completed_dir, exist_ok=True)
-        filename = os.path.basename(file_path)
-        new_path = os.path.join(completed_dir, filename)
+        source = file_path if os.path.isfile(file_path) else file_path + '.part'
+        temporary = None
+        final_path = source
+        status = 'FAILED'
         try:
-            shutil.move(file_path, new_path)
-            print(f"Moved {filename} to completed/")
-            update_record_log(info["log_id"], now, "SUCCESS")
-            _update_log_path(info["log_id"], new_path)
-        except Exception as e:
-            print(f"Failed to move {filename}: {e}")
-            update_record_log(info["log_id"], now, "SUCCESS")
+            if info.get('finalized_path'):
+                final_path = info['finalized_path']
+                status = 'SUCCESS'
+            else:
+                if not os.path.isfile(source) or os.path.getsize(source) == 0:
+                    raise RuntimeError(f'Recording source missing or empty: {source}')
+                os.makedirs(completed_dir, exist_ok=True)
+                descriptor, temporary = tempfile.mkstemp(prefix='.finalizing-', suffix='.mp4', dir=completed_dir)
+                os.close(descriptor)
+                # Recover FLV streams as well as interrupted .part downloads.
+                # Write into completed/ first so a failed remux preserves its source.
+                with tempfile.TemporaryFile(mode='w+b') as log:
+                    result = subprocess.run(
+                        ['ffmpeg', '-nostdin', '-y', '-i', source, '-map', '0:v:0', '-map', '0:a:0?',
+                         '-c', 'copy', '-movflags', '+faststart', temporary],
+                        stdout=subprocess.DEVNULL, stderr=log, timeout=21600,
+                    )
+                    if result.returncode != 0 or os.path.getsize(temporary) == 0:
+                        log.seek(0, os.SEEK_END)
+                        log.seek(max(0, log.tell() - 2000))
+                        raise RuntimeError(log.read().decode('utf-8', errors='replace'))
+                destination = os.path.join(completed_dir, os.path.basename(file_path))
+                # Atomic publication without overwriting an existing recording.
+                os.link(temporary, destination)
+                final_path = destination
+                status = 'SUCCESS'
+                print(f'[Finalize] Completed {source} -> {destination}')
+                info['finalized_path'] = final_path
+        except Exception as error:
+            print(f'[Finalize] Failed for {source}; source retained: {error}')
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.remove(temporary)
+                except OSError as error:
+                    print(f'[Finalize] Temporary cleanup failed: {error}')
+
+        # Publish status and actual path together, after file publication succeeds.
+        conn = _connect()
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        'UPDATE t_record_log SET end_time=%s, status=%s, file_path=%s WHERE id=%s',
+                        (now, status, final_path, info['log_id']),
+                    )
+        finally:
+            conn.close()
+        if status == 'SUCCESS':
+            try:
+                os.remove(source)
+            except OSError as error:
+                print(f'[Finalize] Completed, but source cleanup failed: {error}')
 
         del recording_processes[room_id]
         update_streamer_status(room_id, "OFFLINE")
