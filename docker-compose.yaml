@@ -19,6 +19,9 @@ services:
       - ./postgres_data:/var/lib/postgresql/data
       - ./downloads:/app/downloads
       - ./cookies:/run/recorder-cookies:ro
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 90s
     restart: always
     logging:
       driver: "json-file"

@@ -1,4 +1,5 @@
 import os
+from contextlib import closing
 import subprocess
 from datetime import datetime
 from functools import wraps
@@ -124,12 +125,22 @@ def dashboard():
     )
 
 
+STREAMER_QUERY = """
+    SELECT s.room_id, s.streamer_name, s.platform, s.is_monitored, s.current_status,
+           r.id, EXTRACT(EPOCH FROM (LOCALTIMESTAMP - r.start_time)), r.stop_requested
+    FROM t_streamer_config s LEFT JOIN LATERAL (
+        SELECT id, start_time, stop_requested FROM t_record_log
+        WHERE room_id=s.room_id AND status='RECORDING' ORDER BY id DESC LIMIT 1
+    ) r ON TRUE
+"""
+
+
 @app.route("/streamers", methods=["GET"])
 @login_required
 def streamers_page():
     conn = _connect()
     cur = conn.cursor()
-    cur.execute("SELECT room_id, streamer_name, platform, is_monitored, current_status FROM t_streamer_config ORDER BY platform, streamer_name")
+    cur.execute(STREAMER_QUERY + " ORDER BY s.platform, s.streamer_name")
     streamers = cur.fetchall()
     # 每位主播近 7 天录制时长/场次（来自 t_record_log 现存记录）
     cur.execute(
@@ -152,7 +163,7 @@ def streamer_detail(room_id):
     conn = _connect()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT room_id, streamer_name, platform, is_monitored, current_status FROM t_streamer_config WHERE room_id=%s", (room_id,))
+            cur.execute(STREAMER_QUERY + " WHERE s.room_id=%s", (room_id,))
             streamer = cur.fetchone()
             if not streamer:
                 abort(404)
@@ -196,15 +207,28 @@ def api_edit_streamer():
     if not room_id:
         return "缺少 room_id", 400
 
-    conn = _connect()
-    cur = conn.cursor()
-    if name:
-        cur.execute("UPDATE t_streamer_config SET streamer_name = %s WHERE room_id = %s", (name, room_id))
-    if monitor is not None:
-        cur.execute("UPDATE t_streamer_config SET is_monitored = %s WHERE room_id = %s", (monitor == "1", room_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+    with closing(_connect()) as conn, conn, conn.cursor() as cur:
+        cur.execute("SELECT is_monitored FROM t_streamer_config WHERE room_id=%s FOR UPDATE", (room_id,))
+        config = cur.fetchone()
+        if not config:
+            abort(404)
+        if monitor == '0':
+            cur.execute("SELECT id FROM t_record_log WHERE room_id=%s AND status='RECORDING' FOR UPDATE", (room_id,))
+            active = cur.fetchone()
+            choice = request.form.get('pause_action')
+            if active:
+                if request.form.get('record_id') != str(active[0]) or choice not in ('stop', 'finish'):
+                    return "录制状态已变化，请刷新主播页面后重新选择。", 409
+                if choice == 'stop':
+                    cur.execute("UPDATE t_record_log SET stop_requested=TRUE WHERE id=%s", active)
+            elif choice:
+                return "本场录制已结束，请刷新主播页面后重试。", 409
+        if monitor is not None:
+            if monitor not in ('0', '1'):
+                abort(400)
+            cur.execute("UPDATE t_streamer_config SET is_monitored=%s WHERE room_id=%s", (monitor == '1', room_id))
+        if name:
+            cur.execute("UPDATE t_streamer_config SET streamer_name=%s WHERE room_id=%s", (name, room_id))
     if request.form.get('return_detail') == '1':
         origin = 'dashboard' if request.form.get('origin') == 'dashboard' else 'streamers'
         return redirect(url_for('streamer_detail', room_id=room_id, **{'from': origin}))
@@ -217,12 +241,12 @@ def api_delete_streamer():
     room_id = request.form.get("room_id", "").strip()
     if not room_id:
         return "缺少 room_id", 400
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute("DELETE FROM t_streamer_config WHERE room_id = %s", (room_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
+    with closing(_connect()) as conn, conn, conn.cursor() as cur:
+        cur.execute("SELECT current_status FROM t_streamer_config WHERE room_id=%s FOR UPDATE", (room_id,))
+        row = cur.fetchone()
+        if row and row[0] in ('RECORDING', 'FINALIZING'):
+            return "请先停止录制，等待保存完成后再移除主播。", 409
+        cur.execute("DELETE FROM t_streamer_config WHERE room_id=%s", (room_id,))
     return redirect(url_for("streamers_page"))
 
 
@@ -286,14 +310,18 @@ def download_file(subpath):
 def api_delete_recording(rec_id):
     conn = _connect()
     cur = conn.cursor()
-    cur.execute("SELECT file_path, audio_path, audio_status FROM t_record_log WHERE id = %s FOR UPDATE", (rec_id,))
+    cur.execute("SELECT file_path, audio_path, audio_status, status FROM t_record_log WHERE id = %s FOR UPDATE", (rec_id,))
     row = cur.fetchone()
     if not row:
         cur.close()
         conn.close()
         return "记录不存在", 404
 
-    file_path, audio_path, audio_status = row
+    file_path, audio_path, audio_status, status = row
+    if status in ('RECORDING', 'FINALIZING'):
+        cur.close()
+        conn.close()
+        return "录制或保存中，暂时无法删除", 409
     if audio_status in ("QUEUED", "RUNNING"):
         cur.close()
         conn.close()

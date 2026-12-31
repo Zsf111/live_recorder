@@ -57,7 +57,7 @@
         {% elif r.status == 'RECORDING' %}
           <span class="badge badge-recording">录制中</span>
         {% else %}
-          <span class="badge badge-offline">{{ r.status }}</span>
+          <span class="badge badge-offline">{{ {'FINALIZING':'保存中','FAILED':'保存失败'}.get(r.status, r.status) }}</span>
         {% endif %}
       </td>
       <td data-label="音频">
@@ -88,7 +88,9 @@
             <button class="btn btn-sm" type="submit">{{ '重试' if r.audio_status == 'FAILED' else '转音频' }}</button>
           </form>
           {% endif %}
-          {% if r.audio_status not in ['QUEUED', 'RUNNING'] %}
+          {% if r.status in ['RECORDING','FINALIZING'] %}
+          <span class="muted">保存完成后可操作</span>
+        {% elif r.audio_status not in ['QUEUED', 'RUNNING'] %}
           <form method="POST" action="/api/recordings/delete/{{ r.id }}" onsubmit="return confirm('确认删除这条记录及文件？')">
             <button class="btn btn-sm btn-danger" type="submit">删除</button>
           </form>
@@ -108,7 +110,9 @@
             <button class="btn" type="submit">{{ '重试提取音频' if r.audio_status == 'FAILED' else '提取音频' }}</button>
           </form>
         {% endif %}
-        {% if r.audio_status not in ['QUEUED', 'RUNNING'] %}
+        {% if r.status in ['RECORDING','FINALIZING'] %}
+          <span class="muted">保存完成后可操作</span>
+        {% elif r.audio_status not in ['QUEUED', 'RUNNING'] %}
         <details><summary>更多操作</summary>
         <form method="POST" action="/api/recordings/delete/{{ r.id }}" style="display:inline" onsubmit="return confirm('确认删除这条记录及文件？')">
           <button class="btn btn-sm btn-danger" type="submit">删除</button>

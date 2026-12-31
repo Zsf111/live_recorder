@@ -53,6 +53,8 @@ def init_database() -> None:
         """
         cursor.execute(create_log_table_query)
 
+        cursor.execute("ALTER TABLE t_record_log ADD COLUMN IF NOT EXISTS stop_requested BOOLEAN NOT NULL DEFAULT FALSE")
+
         # Migration: add audio_path column if upgrading from older schema
         cursor.execute("""
             ALTER TABLE t_record_log
@@ -106,6 +108,7 @@ def init_database() -> None:
 
     except Exception as error:
         print(f"糟糕，连接或建表失败了。错误原因: {error}")
+        raise
 
     finally:
         # 7. 无论成功还是报错，最后都要把连接安全关闭，释放 Mac 的内存资源

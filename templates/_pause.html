@@ -1,0 +1,16 @@
+{% macro recording_label(s, idle='离线') -%}
+  {{ '保存中' if s[4] == 'FINALIZING' else ('正在停止' if s[7] else ('录制中' if s[5] else idle)) }}
+{%- endmacro %}
+
+{% macro monitor_button(s) %}
+  {% if s[5] or s[4] == 'FINALIZING' %}<input type="hidden" data-active>{% endif %}
+  {% if s[5] and not s[7] %}
+    <input type="hidden" name="record_id" value="{{ s[5] }}">
+    <button type="button" class="btn btn-sm" data-pause="{{ s[1] }}" data-seconds="{{ s[6]|int }}">
+      {{ '暂停监控' if s[3] else '停止录制' }}
+    </button>
+  {% endif %}
+  {% if not s[3] or not s[5] or s[7] %}
+    <button type="submit" class="btn btn-sm" {% if s[7] %}disabled{% endif %}>{{ '暂停监控' if s[3] else '开启监控' }}</button>
+  {% endif %}
+{% endmacro %}

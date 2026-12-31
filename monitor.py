@@ -1,9 +1,14 @@
+import fcntl
 import os
-import shutil
+import queue
+import signal
 import subprocess
-import time
 import tempfile
+import threading
+import time
+from contextlib import closing, contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import psycopg2
@@ -14,7 +19,7 @@ RECORD_RETENTION_DAYS = int(os.environ.get("RECORD_RETENTION_DAYS", "30"))
 if RECORD_RETENTION_DAYS < 1:
     raise ValueError("RECORD_RETENTION_DAYS must be positive")
 
-# {room_id: {"process": Popen, "log_id": int, "file_path": str}}
+# Only the control loop mutates this mapping.
 recording_processes = {}
 last_report_time = time.time()
 last_cleanup_time = time.time()
@@ -42,94 +47,17 @@ def get_monitored_streamers() -> list[tuple[Any, ...]]:
     return streamers
 
 
-def update_streamer_status(room_id: str, status: str) -> None:
-    """
-    Status sync: persist the recording status to the Postgres database
-    """
-    try:
-        connection = _connect()
-        cursor = connection.cursor()
-        # 更新我们在 Docker 里刚刚 ALTER 拓宽的 current_status 字段
-        cursor.execute(
-            "UPDATE t_streamer_config SET current_status = %s WHERE room_id = %s",
-            (status, room_id),
-        )
-        connection.commit()  # DML 语句必须 commit 才能真正写入磁盘
-        cursor.close()
-        connection.close()
-        print(f"[DB Sync] Successfully updated streamer ({room_id}) status to: {status}")
-    except Exception as e:
-        print(f"[DB Sync Failed]: {e}")
+launches = queue.SimpleQueue()
+stopping = False
+shutdown = threading.Event()
+drained = threading.Event()
+work_ready = threading.Event()
 
 
-def insert_record_log(room_id: str, start_time: datetime, file_path: str) -> int | None:
-    try:
-        connection = _connect()
-        cursor = connection.cursor()
-        cursor.execute(
-            "INSERT INTO t_record_log (room_id, start_time, file_path, status) VALUES (%s, %s, %s, 'RECORDING') RETURNING id",
-            (room_id, start_time, file_path),
-        )
-        row = cursor.fetchone()
-        if row is None:
-            raise Exception("INSERT returned no id, check if the table exists")
-        log_id = row[0]
-        connection.commit()
-        cursor.close()
-        connection.close()
-        return log_id
-    except Exception as e:
-        print(f"[DB] Failed to insert record log: {e}")
-        return None
-
-
-def update_record_log(log_id: int, end_time: datetime, status: str) -> None:
-    try:
-        connection = _connect()
-        cursor = connection.cursor()
-        cursor.execute(
-            "UPDATE t_record_log SET end_time = %s, status = %s WHERE id = %s",
-            (end_time, status, log_id),
-        )
-        connection.commit()
-        cursor.close()
-        connection.close()
-    except Exception as e:
-        print(f"[DB] Failed to update record log: {e}")
-
-
-def _update_log_path(log_id: int, new_path: str) -> None:
-    try:
-        connection = _connect()
-        cursor = connection.cursor()
-        cursor.execute(
-            "UPDATE t_record_log SET file_path = %s WHERE id = %s",
-            (new_path, log_id),
-        )
-        connection.commit()
-        cursor.close()
-        connection.close()
-    except Exception as e:
-        print(f"[DB] Failed to update log path: {e}")
-
-
-def accumulate_stats(duration_seconds: float) -> None:
-    """
-    Cumulative stats: add a finished recording to the single-row t_record_stats table.
-    Keeps total hours/count after old t_record_log rows get cleaned up.
-    """
-    try:
-        connection = _connect()
-        cursor = connection.cursor()
-        cursor.execute(
-            "UPDATE t_record_stats SET total_seconds = total_seconds + %s, total_recordings = total_recordings + 1, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
-            (int(duration_seconds),),
-        )
-        connection.commit()
-        cursor.close()
-        connection.close()
-    except Exception as e:
-        print(f"[DB] Failed to accumulate stats: {e}")
+@contextmanager
+def transaction():
+    with closing(_connect()) as conn, conn, conn.cursor() as cur:
+        yield cur
 
 
 def check_live_status(room_id: str, platform: str) -> bool:
@@ -169,8 +97,24 @@ def check_live_status(room_id: str, platform: str) -> bool:
 
 
 def start_recording(room_id: str, name: str, platform: str) -> None:
-    timestamp = time.strftime("%Y%m%d_%H%M%S")
-    output_path = os.path.join(DOWNLOAD_DIR, f"{name}_{timestamp}.mp4")
+    if platform.lower() not in ("bilibili", "twitch"):
+        return
+    # Serialize launch with pause/delete. Commit a recoverable row before spawning.
+    with transaction() as cur:
+        cur.execute("SELECT streamer_name, platform, is_monitored FROM t_streamer_config WHERE room_id=%s FOR UPDATE", (room_id,))
+        config = cur.fetchone()
+        if not config or not config[2] or config[1] != platform or stopping:
+            return
+        cur.execute("SELECT 1 FROM t_record_log WHERE room_id=%s AND status IN ('RECORDING','FINALIZING')", (room_id,))
+        if cur.fetchone():
+            return
+        name = os.path.basename(config[0]).replace('%', '_')
+        now = datetime.now()
+        output_path = os.path.join(DOWNLOAD_DIR, f"{name}_{now:%Y%m%d_%H%M%S_%f}.mp4")
+        cur.execute("""INSERT INTO t_record_log (room_id,start_time,file_path,status)
+                       VALUES (%s,%s,%s,'RECORDING') RETURNING id""", (room_id, now, output_path))
+        log_id = cur.fetchone()[0]
+        cur.execute("UPDATE t_streamer_config SET current_status='RECORDING' WHERE room_id=%s", (room_id,))
 
     print(f"Preparing to start background recording for [{name}]...")
 
@@ -185,110 +129,15 @@ def start_recording(room_id: str, name: str, platform: str) -> None:
         if PROXY:
             cmd += ["--http-proxy", PROXY]
         cmd += [url, "best", "-o", output_path]
-    else:
-        return
-
+    info = recording_processes[room_id] = {"process": None, "log_id": log_id}
     try:
-        process = subprocess.Popen(
-            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        info["process"] = subprocess.Popen(
+            cmd, start_new_session=True, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-
-        now = datetime.now()
-        log_id = insert_record_log(room_id, now, output_path)
-
-        recording_processes[room_id] = {"process": process, "log_id": log_id, "file_path": output_path, "start_time": now}
-        print(f"Recording process started! Streaming to: {output_path}")
-
-        update_streamer_status(room_id, "RECORDING")
-
-    except Exception as e:
-        print(f"Failed to start recording subprocess: {e}")
-
-
-def clean_finished_processes() -> None:
-    """
-    Process reaper: periodically check if background recording processes have finished.
-    When a recording completes, move the file to completed/ for local pull.
-    """
-    completed_dir = os.path.join(DOWNLOAD_DIR, "completed")
-    finished_rooms = []
-    for room_id, info in recording_processes.items():
-        if info["process"].poll() is not None:
-            finished_rooms.append(room_id)
-            print(f"Detected streamer ({room_id}) recording process has exited.")
-
-    for room_id in finished_rooms:
-        info = recording_processes[room_id]
-        now = datetime.now()
-        file_path = info["file_path"]
-
-        # 累计统计：无论 remux/移动是否成功，这场都录过了，时长入账
-        duration = max(0.0, (now - info["start_time"]).total_seconds())
-        if not info.get('stats_accumulated'):
-            accumulate_stats(duration)
-            info['stats_accumulated'] = True
-
-        source = file_path if os.path.isfile(file_path) else file_path + '.part'
-        temporary = None
-        final_path = source
-        status = 'FAILED'
-        try:
-            if info.get('finalized_path'):
-                final_path = info['finalized_path']
-                status = 'SUCCESS'
-            else:
-                if not os.path.isfile(source) or os.path.getsize(source) == 0:
-                    raise RuntimeError(f'Recording source missing or empty: {source}')
-                os.makedirs(completed_dir, exist_ok=True)
-                descriptor, temporary = tempfile.mkstemp(prefix='.finalizing-', suffix='.mp4', dir=completed_dir)
-                os.close(descriptor)
-                # Recover FLV streams as well as interrupted .part downloads.
-                # Write into completed/ first so a failed remux preserves its source.
-                with tempfile.TemporaryFile(mode='w+b') as log:
-                    result = subprocess.run(
-                        ['ffmpeg', '-nostdin', '-y', '-i', source, '-map', '0:v:0', '-map', '0:a:0?',
-                         '-c', 'copy', '-movflags', '+faststart', temporary],
-                        stdout=subprocess.DEVNULL, stderr=log, timeout=21600,
-                    )
-                    if result.returncode != 0 or os.path.getsize(temporary) == 0:
-                        log.seek(0, os.SEEK_END)
-                        log.seek(max(0, log.tell() - 2000))
-                        raise RuntimeError(log.read().decode('utf-8', errors='replace'))
-                destination = os.path.join(completed_dir, os.path.basename(file_path))
-                # Atomic publication without overwriting an existing recording.
-                os.link(temporary, destination)
-                final_path = destination
-                status = 'SUCCESS'
-                print(f'[Finalize] Completed {source} -> {destination}')
-                info['finalized_path'] = final_path
-        except Exception as error:
-            print(f'[Finalize] Failed for {source}; source retained: {error}')
-        finally:
-            if temporary and os.path.exists(temporary):
-                try:
-                    os.remove(temporary)
-                except OSError as error:
-                    print(f'[Finalize] Temporary cleanup failed: {error}')
-
-        # Publish status and actual path together, after file publication succeeds.
-        conn = _connect()
-        try:
-            with conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        'UPDATE t_record_log SET end_time=%s, status=%s, file_path=%s WHERE id=%s',
-                        (now, status, final_path, info['log_id']),
-                    )
-        finally:
-            conn.close()
-        if status == 'SUCCESS':
-            try:
-                os.remove(source)
-            except OSError as error:
-                print(f'[Finalize] Completed, but source cleanup failed: {error}')
-
-        del recording_processes[room_id]
-        update_streamer_status(room_id, "OFFLINE")
+        print(f"Recording {log_id} started: {output_path}")
+    except (ValueError, OSError) as error:
+        print(f"Recording {log_id} failed to start: {error}")
 
 
 def cleanup_old_records() -> None:
@@ -317,7 +166,7 @@ def cleanup_old_records() -> None:
                 cur.execute("LOCK TABLE t_record_log IN SHARE ROW EXCLUSIVE MODE")
                 cur.execute("""
                     SELECT id, file_path, audio_path FROM t_record_log
-                    WHERE end_time < %s AND status <> 'RECORDING'
+                    WHERE end_time < %s AND status NOT IN ('RECORDING','FINALIZING')
                     AND COALESCE(audio_status, '') NOT IN ('QUEUED', 'RUNNING')
                 """, (cutoff,))
                 expired = cur.fetchall()
@@ -350,12 +199,13 @@ def cleanup_old_records() -> None:
                         if path:
                             referenced.add(os.path.realpath(path))
                     if video:
+                        referenced.add(os.path.realpath(os.path.join(DOWNLOAD_DIR, "completed", os.path.basename(video))))
                         referenced.add(os.path.realpath(os.path.splitext(video)[0] + '.m4a'))
                 completed = os.path.join(DOWNLOAD_DIR, 'completed')
                 if os.path.isdir(completed) and not os.path.islink(completed):
                     with os.scandir(completed) as entries:
                         for entry in entries:
-                            if (not entry.is_file(follow_symlinks=False)
+                            if (entry.name.startswith('.finalizing-') or not entry.is_file(follow_symlinks=False)
                                 or os.path.splitext(entry.name)[1].lower() not in ('.mp4', '.m4a', '.mkv', '.flv')
                                 or os.path.realpath(entry.path) in referenced
                                 or entry.stat(follow_symlinks=False).st_mtime >= cutoff.timestamp()):
@@ -386,57 +236,218 @@ def report_current_status(streamers: list[tuple[Any, ...]]) -> None:
     print("=" * 60 + "\n")
 
 
-def start_monitoring_loop() -> None:
-    global last_report_time, last_cleanup_time
-    print(
-        "[Minimal Log] Multi-Platform Patrol System starting (scan every 60s, report every 10min)..."
-    )
-    print("--------- Monitoring ---------")
+def stop_group(info):
+    """Escalate only the process group created for this recording."""
+    proc = info['process']
+    now = time.monotonic()
+    if proc is None or now < info.get('deadline', 0):
+        return
+    step = info.get('step', 0)
+    sig, delay = [(signal.SIGINT, 15), (signal.SIGTERM, 5), (signal.SIGKILL, 5)][min(step, 2)]
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        return
+    info.update(step=step + 1, deadline=now + delay)
+    print(f"[Stop] Recording {info['log_id']}: {sig.name}")
 
+
+def reap_recordings():
+    for room, info in list(recording_processes.items()):
+        proc = info['process']
+        if proc is not None and proc.poll() is None:
+            continue
+        # A downloader can exit before its ffmpeg child has flushed the file.
+        if proc is not None:
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                stop_group(info)
+                continue
+        end = info.setdefault('end', datetime.now())
+        with transaction() as cur:
+            cur.execute("UPDATE t_streamer_config SET current_status='FINALIZING' WHERE room_id=%s", (room,))
+            cur.execute("""UPDATE t_record_log SET status='FINALIZING',end_time=%s
+                           WHERE id=%s AND status='RECORDING'""", (end, info['log_id']))
+        del recording_processes[room]
+        work_ready.set()
+
+
+def recover_recordings():
+    # A single monitor owns the container. No child from its predecessor survives restart.
+    with transaction() as cur:
+        cur.execute("""SELECT id,start_time,file_path,end_time FROM t_record_log
+                       WHERE status IN ('RECORDING','INTERRUPTED') FOR UPDATE""")
+        for log_id, start, path, end in cur.fetchall():
+            if not end:
+                end = start
+                for candidate in (path, (path or '') + '.part'):
+                    if candidate and valid_source(candidate):
+                        end = max(start, min(datetime.now(), datetime.fromtimestamp(os.path.getmtime(candidate))))
+                        break
+            cur.execute("UPDATE t_record_log SET status='FINALIZING',end_time=%s WHERE id=%s", (end, log_id))
+        cur.execute("""UPDATE t_streamer_config s SET current_status=CASE WHEN EXISTS
+                       (SELECT 1 FROM t_record_log r WHERE r.room_id=s.room_id AND r.status='FINALIZING')
+                       THEN 'FINALIZING' ELSE 'OFFLINE' END""")
+    work_ready.set()
+
+
+def valid_source(path):
+    p = Path(path)
+    return (p.parent.resolve() == Path(DOWNLOAD_DIR).resolve() and not p.is_symlink()
+            and p.is_file() and p.stat().st_size > 0)
+
+
+def finalize(row):
+    log_id, room, start, end, path = row
+    completed = Path(DOWNLOAD_DIR) / 'completed'
+    destination = completed / Path(path or '').name
+    temp = completed / f'.finalizing-{log_id}.mp4'
+    source = None
+    status = 'FAILED'
+    try:
+        if not path or not path.endswith(".mp4") or completed.is_symlink() or Path(path).parent.resolve() != Path(DOWNLOAD_DIR).resolve():
+            raise ValueError('Invalid recording path')
+        source = next((p for p in (path, path + '.part') if valid_source(p)), None)
+        completed.mkdir(exist_ok=True)
+        # Keep the hard link until commit. Same inode proves this job published the file.
+        if destination.exists():
+            if (destination.is_symlink() or temp.is_symlink() or not temp.is_file()
+                    or not temp.samefile(destination) or not temp.stat().st_size):
+                raise FileExistsError(destination)
+        else:
+            if not source:
+                raise FileNotFoundError(path)
+            temp.unlink(missing_ok=True)
+            with tempfile.TemporaryFile() as log:
+                result = subprocess.run(
+                    ['ffmpeg', '-nostdin', '-n', '-i', source, '-map', '0:v:0', '-map', '0:a:0?',
+                     '-c', 'copy', '-movflags', '+faststart', str(temp)],
+                    stdout=subprocess.DEVNULL, stderr=log, timeout=21600,
+                )
+                if result.returncode or not temp.stat().st_size:
+                    log.seek(max(0, log.tell() - 2000))
+                    raise RuntimeError(log.read().decode(errors='replace'))
+            os.link(temp, destination)
+        status = 'SUCCESS'
+    except Exception as error:
+        print(f'[Finalize] #{log_id} failed, retaining source: {error}')
+
+    with transaction() as cur:
+        cur.execute("SELECT room_id FROM t_streamer_config WHERE room_id=%s FOR UPDATE", (room,))
+        cur.execute("""UPDATE t_record_log SET status=%s,file_path=%s
+                       WHERE id=%s AND status='FINALIZING'""",
+                    (status, str(destination) if status == 'SUCCESS' else source or path, log_id))
+        if not cur.rowcount:
+            return
+        cur.execute("""UPDATE t_record_stats SET total_seconds=total_seconds+%s,
+                       total_recordings=total_recordings+1, updated_at=CURRENT_TIMESTAMP WHERE id=1""",
+                    (max(0, int((end-start).total_seconds())),))
+        cur.execute("""UPDATE t_streamer_config SET current_status='OFFLINE' WHERE room_id=%s
+                       AND NOT EXISTS (SELECT 1 FROM t_record_log WHERE room_id=%s
+                       AND status IN ('RECORDING','FINALIZING'))""", (room, room))
+    print(f'[Finalize] #{log_id} {status}')
+    if not completed.is_symlink():
+        temp.unlink(missing_ok=True)
+    if status == 'SUCCESS' and source:
+        Path(source).unlink(missing_ok=True)
+
+
+def finalize_loop():
     while True:
+        work_ready.wait(3)
+        work_ready.clear()
         try:
-            # 1. 自动收尸
-            clean_finished_processes()
+            while True:
+                stopping = drained.is_set()
+                with transaction() as cur:
+                    cur.execute("""SELECT id,room_id,start_time,end_time,file_path FROM t_record_log
+                                   WHERE status='FINALIZING' ORDER BY id LIMIT 1""")
+                    row = cur.fetchone()
+                if not row:
+                    if stopping:
+                        return
+                    break
+                finalize(row)
+        except Exception as error:
+            print(f"[Finalize] Worker error: {error}")
+            if drained.is_set():
+                return
+            time.sleep(3)
 
-            # 2. 捞取名册
+
+def patrol():
+    global last_report_time, last_cleanup_time
+    while not shutdown.is_set():
+        try:
             streamers = get_monitored_streamers()
-
-            # 3. 核心探测（除拉起录制和下播外，全程不打印任何多余日志）
             for room_id, name, platform in streamers:
-                if room_id in recording_processes:
-                    continue  # 正在录制的，静默跳过探测
-
-                is_live = check_live_status(room_id, platform)
-                if is_live:
-                    start_recording(room_id, name, platform)
-
-            # 4. 检查是否达到了 10 分钟（600秒）的汇报阈值
+                if shutdown.is_set():
+                    return
+                if room_id not in recording_processes and check_live_status(room_id, platform):
+                    # Only the control loop may launch or stop a recording.
+                    launches.put((room_id, name, platform))
             if time.time() - last_report_time >= 600:
                 report_current_status(streamers)
-                last_report_time = time.time()  # 重置汇报时间
-                print("--------- 守护中 ---------")
-
-            # 5. 每小时清理过期数据库记录
+                last_report_time = time.time()
             if time.time() - last_cleanup_time >= 3600:
                 cleanup_old_records()
                 last_cleanup_time = time.time()
+        except Exception as error:
+            print(f"[Patrol] {error}")
+        shutdown.wait(60)
 
-            # 6. 遵照嘱托：小憩 60 秒
-            time.sleep(60)
 
-        except KeyboardInterrupt:
-            print("\nShutdown signal received! Safely terminating all background download streams...")
-            now = datetime.now()
-            for room_id, info in recording_processes.items():
-                info["process"].terminate()
-                update_record_log(info["log_id"], now, "INTERRUPTED")
-                update_streamer_status(room_id, "OFFLINE")
-            print("All pipelines safely closed. Sentinel signing off!")
-            break
-        except Exception as e:
-            print(f"Main loop exception: {e}")
-            time.sleep(10)
+def start_monitoring_loop():
+    def request_shutdown(*_):
+        global stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
+    recover_recordings()
+    worker = threading.Thread(target=finalize_loop, daemon=True)
+    worker.start()
+    threading.Thread(target=patrol, daemon=True).start()
+    while not stopping:
+        try:
+            reap_recordings()
+            if recording_processes:
+                with transaction() as cur:
+                    cur.execute("SELECT id FROM t_record_log WHERE status='RECORDING' AND stop_requested")
+                    stops = {row[0] for row in cur.fetchall()}
+                for info in recording_processes.values():
+                    if info['log_id'] in stops:
+                        stop_group(info)
+            while not launches.empty() and not stopping:
+                start_recording(*launches.get_nowait())
+        except Exception as error:
+            print(f"[Control] {error}")
+        if not stopping:
+            time.sleep(3)
+
+    shutdown.set()
+    # PostgreSQL remains available until startup.sh finishes waiting for this process.
+    deadline = time.monotonic() + 60
+    while recording_processes and time.monotonic() < deadline:
+        for info in recording_processes.values():
+            stop_group(info)
+        try:
+            reap_recordings()
+        except Exception as error:
+            print(f"[Shutdown] {error}")
+        if recording_processes:
+            time.sleep(.5)
+    drained.set()
+    work_ready.set()
+    worker.join(max(0, deadline - time.monotonic()))
 
 
 if __name__ == "__main__":
-    start_monitoring_loop()
+    Path(DOWNLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    # Never recover recordings while another manager owns the same downloads.
+    with open(Path(DOWNLOAD_DIR) / '.monitor.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        start_monitoring_loop()

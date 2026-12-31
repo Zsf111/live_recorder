@@ -1,3 +1,4 @@
+{% from '_pause.html' import monitor_button, recording_label %}
 {% extends "base.html" %}
 {% block title %}主播管理 - Live Recorder{% endblock %}
 {% block content %}
@@ -11,10 +12,10 @@
 {% for s in streamers %}<tr>
 <td>{{ s[0] }}</td>
 <td><form method="post" action="/api/streamers/edit" class="flex-row"><input type="hidden" name="room_id" value="{{ s[0] }}"><input name="name" value="{{ s[1] }}" style="width:130px;" aria-label="主播名称" required><button class="btn btn-sm">保存</button></form></td>
-<td>{{ s[2] }}</td><td><span class="badge {{ 'badge-recording' if s[4] == 'RECORDING' else 'badge-offline' }}">{{ '录制中' if s[4] == 'RECORDING' else '离线' }}</span></td>
-<td><form method="post" action="/api/streamers/edit"><input type="hidden" name="room_id" value="{{ s[0] }}"><input type="hidden" name="monitor" value="{{ '0' if s[3] else '1' }}"><button class="btn btn-sm">{{ '暂停监控' if s[3] else '开启监控' }}</button></form></td>
+<td>{{ s[2] }}</td><td><span data-record-state="{{ s[0] }}" class="badge {{ 'badge-recording' if s[4] == 'RECORDING' else 'badge-offline' }}">{{ recording_label(s) }}</span></td>
+<td><form data-control="{{ s[0] }}" method="post" action="/api/streamers/edit"><input type="hidden" name="room_id" value="{{ s[0] }}"><input type="hidden" name="monitor" value="{{ '0' if s[3] else '1' }}">{{ monitor_button(s) }}</form></td>
 <td class="muted">{{ recent_stats.get(s[0], '-') }}</td>
-<td><form method="post" action="/api/streamers/delete" onsubmit="return confirm('确认移除该主播？已有录播会保留。')"><input type="hidden" name="room_id" value="{{ s[0] }}"><button class="btn btn-sm btn-danger">删除</button></form></td>
+<td><form method="post" action="/api/streamers/delete" onsubmit="return confirm('确认移除该主播？已有录播会保留。')"><input type="hidden" name="room_id" value="{{ s[0] }}"><button class="btn btn-sm btn-danger" data-remove="{{ s[0] }}" {% if s[4] in ["RECORDING","FINALIZING"] %}disabled{% endif %}>删除</button></form></td>
 </tr>{% else %}<tr><td colspan="7" class="muted">暂无主播</td></tr>{% endfor %}
 </tbody></table></div>
 </section>
@@ -29,8 +30,9 @@
 {% for s in streamers %}
 <a class="streamer-summary" href="{{ url_for('streamer_detail', room_id=s[0]) }}">
 <div><strong>{{ s[1] }}</strong><p class="muted">{{ s[2] }} · {{ '监控中' if s[3] else '已暂停监控' }}</p></div>
-<span class="{{ 'badge badge-recording' if s[4] == 'RECORDING' else 'muted' }}">{{ '录制中' if s[4] == 'RECORDING' else '查看详情' }}</span>
+<span data-record-state="{{ s[0] }}" class="{{ 'badge badge-recording' if s[4] == 'RECORDING' else 'muted' }}">{{ recording_label(s, '查看详情') }}</span>
 </a>
 {% else %}<p class="muted">暂无主播，展开上方表单添加。</p>{% endfor %}
 </section>
+{% include '_pause_dialog.html' %}
 {% endblock %}

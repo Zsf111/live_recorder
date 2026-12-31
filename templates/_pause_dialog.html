@@ -1,0 +1,79 @@
+<style>
+  #pause-dialog { margin: auto; width: min(360px, 100% - 32px); border: 1px solid var(--line); border-radius: 24px; padding: 24px; color: var(--text); background: var(--surface); }
+  #pause-dialog::backdrop { background: rgb(0 0 0 / .4); }
+  #pause-dialog h2 { font-size: 20px; margin-bottom: 12px; }
+  #pause-dialog p { overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; margin-bottom: 14px; }
+  #pause-dialog .btn { width: 100%; min-height: 44px; margin-top: 8px; }
+  #pause-dialog [hidden] { display: none; }
+  #pause-dialog time { font-variant-numeric: tabular-nums; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+</style>
+<dialog id="pause-dialog" aria-labelledby="pause-title" aria-describedby="pause-info">
+  <h2 id="pause-title">暂停监控</h2>
+  <p id="pause-info"><strong></strong> 正在录制<br><span class="muted">已录制 <time></time></span></p>
+  <button class="btn btn-primary" type="button" value="stop">停止录制并保存</button>
+  <button class="btn" type="button" value="finish">录完本场后暂停</button>
+  <form method="dialog"><button class="btn" autofocus>取消</button></form>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('pause-dialog');
+  let form, timer, snapshot = 0;
+  // Only refresh recording controls. Leave name edits and open menus intact.
+  async function syncControls() {
+    if (!document.querySelector('[data-active]')) return;
+    try {
+      if (document.hidden || dialog.open) return;
+      const response = await fetch(location.href, {cache: 'no-store'});
+      if (!response.ok || response.redirected) return;
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (dialog.open) return;
+      snapshot = performance.now();
+      for (const key of ['control', 'record-state', 'remove', 'recent']) {
+        const attr = 'data-' + key;
+        const current = document.querySelectorAll('[' + attr + ']');
+        const next = page.querySelectorAll('[' + attr + ']');
+        current.forEach((node, i) => {
+          if (next[i] && node.getAttribute(attr) === next[i].getAttribute(attr) &&
+              node.outerHTML !== next[i].outerHTML) node.replaceWith(next[i]);
+        });
+      }
+    } catch (error) {
+      console.warn('录制状态更新失败', error);
+    } finally {
+      setTimeout(syncControls, 5000);
+    }
+  }
+  setTimeout(syncControls, 5000);
+  document.addEventListener('click', event => {
+      const button = event.target.closest('[data-pause]');
+      if (!button) return;
+      form = button.form;
+      const paused = form.elements.monitor.value === '1';
+      dialog.querySelector('h2').textContent = paused ? '停止录制' : '暂停监控';
+      dialog.querySelector('[value="finish"]').hidden = paused;
+      dialog.querySelector('strong').textContent = button.dataset.pause;
+      const update = () => {
+        const t = Math.max(0, Number(button.dataset.seconds) + Math.floor((performance.now() - snapshot) / 1000));
+        dialog.querySelector('time').textContent = [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
+          .map(n => String(n).padStart(2, '0')).join(':');
+      };
+      update();
+      timer = setInterval(update, 1000);
+      dialog.showModal();
+  });
+  dialog.addEventListener('close', () => clearInterval(timer));
+  dialog.querySelectorAll('button[value]').forEach(button => {
+    button.addEventListener('click', () => {
+      const action = document.createElement('input');
+      action.type = 'hidden';
+      action.name = 'pause_action';
+      action.value = button.value;
+      form.append(action);
+      form.elements.monitor.value = '0';
+      dialog.close();
+      form.submit();
+    });
+  });
+})();
+</script>
