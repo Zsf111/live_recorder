@@ -17,13 +17,19 @@
   .hero-fact:nth-child(n+3) { border-top: 1px solid var(--line); }
   .hero-fact strong { display: block; font-size: 22px; letter-spacing: -.035em; }
   .hero-fact span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
-  .access-card { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  .hairline-figure { width: min(100%, 250px); min-height: 200px; margin: 0 auto 12px; --hairline-plate: var(--surface); --hairline-hi: var(--text); --hairline-edge: var(--muted); --hairline-mid: var(--line); --hairline-lo: var(--surface-2); --hairline-stroke: .9; }
-  .figure-fallback { height: 200px; display: grid; place-items: center; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+  .access-card { padding: clamp(24px, 3vw, 40px); border-radius: 32px; background: var(--surface-2); }
+  .signal { display: flex; gap: 5px; align-items: center; justify-content: center; margin: 6px auto 26px; color: var(--text); }
+  .signal i { flex: 0 1 5px; height: var(--height); background: currentColor; border-radius: 6px; }
+  .mascot { display: flex; justify-content: center; align-items: center; gap: 9px; width: 80px; height: 80px; flex: none; margin-inline: 7px; background: white; border: 9px solid #17171a; border-radius: 50%; }
+  .mascot::before, .mascot::after { content: ""; width: 9px; height: 20px; background: #17171a; border-radius: 8px; transform: translateY(-3px); }
+  .mascot.asleep::before, .mascot.asleep::after { transform: translateY(4px) scale(1.4,.18); }
+  @media (prefers-reduced-motion: no-preference) {
+    .mascot::before, .mascot::after { transition: transform .22s ease; }
+  }
   .access-card h2 { margin: 8px 0 6px; font-size: 24px; letter-spacing: -.035em; }
   .access-card > p { margin-bottom: 22px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .field-label { display: block; margin-bottom: 8px; color: var(--text); font-size: 13px; }
-  .access-card input { width: 100%; min-height: 48px; padding: 11px 13px; font-size: 16px; }
+  .access-card input { width: 100%; min-height: 48px; padding: 11px 16px; border-radius: 16px; font-size: 16px; }
   .access-card .btn { width: 100%; min-height: 48px; }
   .features { padding: 76px 0 96px; border-top: 1px solid var(--line); }
   .features h2 { max-width: 580px; margin-bottom: 42px; font-size: clamp(34px, 5vw, 52px); line-height: 1.05; letter-spacing: -.055em; }
@@ -34,11 +40,12 @@
   .landing-footer { display: flex; justify-content: space-between; gap: 20px; padding: 24px 0 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   @media (max-width: 760px) {
     .landing-nav { height: 58px; }
-    .hero { min-height: auto; grid-template-columns: 1fr; gap: 46px; padding: 50px 0 72px; }
-    .hero-copy h1 { font-size: clamp(46px, 14vw, 62px); }
+    .hero { min-height: auto; grid-template-columns: minmax(0, 1fr); gap: 46px; padding: 24px 0 48px; }
     .hero-facts { margin-top: 36px; }
     .access-card { padding: 20px; }
-    .hairline-figure { min-height: 170px; }
+    .access-card { grid-row: 1; border-radius: 26px; }
+    .landing-nav-meta > span { display: none; }
+    .hero-copy h1 { font-size: clamp(36px, 10vw, 54px); }
     .feature-list { grid-template-columns: 1fr; gap: 28px; }
     .features { padding-block: 64px 72px; }
     .landing-footer { flex-direction: column; }
@@ -58,8 +65,8 @@
 <main>
   <section class="hero">
     <div class="hero-copy">
-      <h1>直播开始，录制自动开始。</h1>
-      <p>监控 Bilibili 与 Twitch。直播出现时自动保存，文件保留在自己的服务器。</p>
+      <h1>一开播，<br>就自动录制。</h1>
+      <p>自动保存 Bilibili 和 Twitch 直播，随时下载视频或提取音频。</p>
       <div class="hero-facts" aria-label="录制统计">
         <div class="hero-fact"><strong>{{ stats.total_hours }}</strong><span>累计时长</span></div>
         <div class="hero-fact"><strong>{{ stats.total_recordings }}</strong><span>录制场次</span></div>
@@ -69,7 +76,11 @@
     </div>
 
     <section class="access-card" id="access" aria-labelledby="access-title">
-      <div id="hairline-figure" class="hairline-figure"><div class="figure-fallback">录制服务已就绪</div></div>
+      <div class="signal" aria-hidden="true">
+        {% for height in [8,16,32,20,46,72,38,22,44,16] %}<i style="--height:{{ height }}px"></i>{% endfor %}
+        <span class="mascot"></span>
+        {% for height in [20,38,26,54,80,44,18,30,16,8] %}<i style="--height:{{ height }}px"></i>{% endfor %}
+      </div>
       <h2 id="access-title">管理员登录</h2>
       <p>主播名单、录制历史和文件仅登录后可见。</p>
       <form method="post">
@@ -84,7 +95,7 @@
   </section>
 
   <section class="features" id="features">
-    <h2>只保留录制真正需要的部分。</h2>
+    <h2>从开播到回看</h2>
     <div class="feature-list">
       <article class="feature"><h3>自动发现</h3><p>定时检查已添加的主播，开播后直接建立录制任务。</p></article>
       <article class="feature"><h3>统一管理</h3><p>Bilibili 与 Twitch 使用同一套状态、历史和下载界面。</p></article>
@@ -95,20 +106,10 @@
 
 <footer class="landing-footer"><span>Live Recorder</span><span>简单、自动、可控</span></footer>
 
-<script type="module">
-  import { terminal } from "https://esm.sh/@lucasmarkes/hairline@0.5.0";
-  var target = document.getElementById('hairline-figure');
-  function renderFigure(theme) {
-    target.replaceChildren();
-    terminal(target, {
-      intensity: 0.35,
-      theme: theme,
-      label: '一个显示录制服务历史的细线终端图形'
-    });
-  }
-  renderFigure(document.documentElement.dataset.theme || 'light');
-  document.addEventListener('themechange', function (event) {
-    renderFigure(event.detail.theme);
-  });
+<script>
+  const password = document.getElementById('password');
+  const mascot = document.querySelector('.mascot');
+  password.addEventListener('focus', () => mascot.classList.add('asleep'));
+  password.addEventListener('blur', () => mascot.classList.remove('asleep'));
 </script>
 {% endblock %}

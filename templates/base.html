@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f7f7f5">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/static/moody/favicon.svg">
+<script defer src="/static/moody/moody.js"></script>
 <title>{% block title %}Live Recorder{% endblock %}</title>
 <script>
   (function () {
@@ -18,8 +20,8 @@
 </script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  :root { color-scheme: light; --bg: #f7f7f5; --surface: #ffffff; --surface-2: #efefec; --line: #d9d9d4; --line-soft: #ecece8; --text: #232327; --muted: #707078; --accent: #276749; --accent-strong: #1f553d; --danger: #b42318; --recording: #c33b32; --nav: rgba(247,247,245,.92); --row-hover: #f1f1ee; --primary-text: #ffffff; --primary-hover: #3a3a40; --input-line: #c8c8c2; --focus: rgba(39,103,73,.16); --grid: rgba(35,35,39,.035); --panel: rgba(247,247,245,.72); --wave: #77777f; --badge-recording-bg: #f9d9d6; --badge-recording-text: #922b24; --badge-live-bg: #dfe9f8; --badge-live-text: #285b96; --badge-ok-bg: #dceee3; --badge-ok-text: #215c3d; --danger-line: #e6aaa5; --danger-bg: #fae8e6; --error-bg: #fae1df; }
-  :root[data-theme="dark"] { color-scheme: dark; --bg: #171718; --surface: #1e1e20; --surface-2: #29292c; --line: #38383c; --line-soft: #303034; --text: #eeeeeb; --muted: #9b9ba3; --accent: #70b58f; --accent-strong: #8cc7a6; --danger: #ef8279; --recording: #ef6f66; --nav: rgba(23,23,24,.92); --row-hover: #252527; --primary-text: #171718; --primary-hover: #d7d7d2; --input-line: #48484d; --focus: rgba(112,181,143,.24); --grid: rgba(238,238,235,.04); --panel: rgba(23,23,24,.7); --wave: #9b9ba3; --badge-recording-bg: #492724; --badge-recording-text: #ffaaa3; --badge-live-bg: #22364c; --badge-live-text: #9cc8f4; --badge-ok-bg: #203b2d; --badge-ok-text: #9bd0af; --danger-line: #75423e; --danger-bg: #3c2524; --error-bg: #422725; }
+  :root { color-scheme: light; --bg: #ffffff; --surface: #ffffff; --surface-2: #f3f3f1; --line: #e6e6e2; --line-soft: #ecece8; --text: #17171a; --muted: #707078; --accent: #276749; --accent-strong: #1f553d; --danger: #b42318; --recording: #c33b32; --nav: rgba(255,255,255,.94); --row-hover: #f1f1ee; --primary-text: #ffffff; --primary-hover: #3a3a40; --input-line: #c8c8c2; --focus: rgba(39,103,73,.16); --grid: rgba(35,35,39,.035); --panel: rgba(247,247,245,.72); --wave: #77777f; --badge-recording-bg: #f9d9d6; --badge-recording-text: #922b24; --badge-live-bg: #dfe9f8; --badge-live-text: #285b96; --badge-ok-bg: #dceee3; --badge-ok-text: #215c3d; --danger-line: #e6aaa5; --danger-bg: #fae8e6; --error-bg: #fae1df; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #26262a; --surface: #313136; --surface-2: #38383e; --line: #45454b; --line-soft: #303034; --text: #eeeeeb; --muted: #9b9ba3; --accent: #70b58f; --accent-strong: #8cc7a6; --danger: #ef8279; --recording: #ef6f66; --nav: rgba(38,38,42,.94); --row-hover: #252527; --primary-text: #26262a; --primary-hover: #d7d7d2; --input-line: #48484d; --focus: rgba(112,181,143,.24); --grid: rgba(238,238,235,.04); --panel: rgba(23,23,24,.7); --wave: #9b9ba3; --badge-recording-bg: #492724; --badge-recording-text: #ffaaa3; --badge-live-bg: #22364c; --badge-live-text: #9cc8f4; --badge-ok-bg: #203b2d; --badge-ok-text: #9bd0af; --danger-line: #75423e; --danger-bg: #3c2524; --error-bg: #422725; }
   html { background: var(--bg); }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; overflow-x: hidden; }
   nav { background: var(--nav); border-bottom: 1px solid var(--line); padding: 0 12px; display: flex; align-items: center; gap: 14px; height: 58px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 20; }
@@ -193,6 +195,22 @@
     input, select { padding: 6px 10px; }
     .table-wrap { margin: 0; padding: 0; }
   }
+  .brand, .landing-brand { display: inline-flex; align-items: center; gap: 9px; }
+  .brand::before, .landing-brand::before { content: ""; width: 28px; height: 28px; background: url(/static/moody/favicon.svg) center/contain no-repeat; }
+  [data-theme="dark"] :is(.brand,.landing-brand)::before { filter: invert(1); }
+  moody-dark { width: 54px; flex: none; margin-right: 6px; }
+  nav a, .btn, .nav-toggle { border-radius: 99px; }
+  input, select { border-radius: 12px; }
+  .card, .stat-card { border-radius: 20px; }
+  .stat-card { background: var(--surface-2); border: 0; padding: 18px; }
+  .stat-value { font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+  .stat-label { margin-top: 6px; color: var(--text); }
+  .page-heading h1 { font-size: clamp(26px,3vw,34px); }
+  @media (min-width: 900px) {
+    nav { padding-inline: max(24px, (100vw - 1052px)/2); height: 70px; }
+    .container { padding-top: 38px; }
+    .stat-grid { margin-bottom: 28px; }
+  }
 </style>
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -269,7 +287,7 @@
         button.setAttribute('aria-label', dark ? '关闭深色模式' : '开启深色模式');
         button.setAttribute('aria-checked', String(dark));
       });
-      if (themeMeta) themeMeta.content = theme === 'dark' ? '#171718' : '#f7f7f5';
+      if (themeMeta) themeMeta.content = theme === 'dark' ? '#26262a' : '#ffffff';
       if (persist) {
         try { localStorage.setItem('live-recorder-theme', theme); } catch (error) {}
       }
@@ -277,6 +295,18 @@
     }
 
     document.querySelectorAll('[data-theme-toggle]').forEach(function (button) {
+      // Set the initial state before connecting to avoid animating on navigation.
+      function upgradeSwitch() {
+        if (!window.customElements || !customElements.get('moody-dark')) return;
+        var toggle = document.createElement('moody-dark');
+        toggle.setAttribute('label', '深色模式');
+        toggle.toggleAttribute('checked', root.dataset.theme === 'dark');
+        toggle.addEventListener('change', function () {
+          applyTheme(toggle.checked ? 'dark' : 'light', true);
+        });
+        button.replaceWith(toggle);
+      }
+      document.addEventListener('DOMContentLoaded', upgradeSwitch, { once: true });
       button.addEventListener('click', function () {
         applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true);
       });
