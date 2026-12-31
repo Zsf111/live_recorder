@@ -78,11 +78,59 @@ def start(task_id):
     kind = (request.get_json(silent=True) or {}).get('type', 'audio')
     if kind not in ('audio', 'video'):
         return jsonify(error='格式无效'), 400
-    rows = query("""UPDATE t_link_task SET media_type=%s, status='QUEUED', error=NULL
+    rows = query("""UPDATE t_link_task SET media_type=%s, status='QUEUED', progress=0, error=NULL
                     WHERE id=%s AND status IN ('READY','FAILED') RETURNING id""", (kind, task_id), True)
     if not rows:
         return jsonify(error='任务不存在或正在处理'), 409
     return jsonify(rows[0]), 202
+
+
+@links.post('/api/links/<int:task_id>/repeat')
+def repeat(task_id):
+    rows = query("""INSERT INTO t_link_task (url, title, duration, media_type, status)
+                    SELECT url, title, duration, media_type, 'QUEUED' FROM t_link_task
+                    WHERE id=%s AND status='SUCCESS' RETURNING id""", (task_id,), True)
+    if not rows:
+        return jsonify(error='找不到已完成的任务'), 409
+    return jsonify(rows[0]), 202
+
+
+def remove_directory(task_id):
+    directory = os.path.join(ROOT, str(task_id))
+    if os.path.islink(ROOT) or os.path.islink(directory):
+        raise OSError('Unexpected symbolic link')
+    if os.path.exists(directory):
+        shutil.rmtree(directory)
+
+
+@links.post('/api/links/delete')
+def delete_tasks():
+    payload = request.get_json(silent=True)
+    ids = payload.get('ids') if isinstance(payload, dict) else None
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 100
+            or any(type(i) is not int or not 0 < i <= 2147483647 for i in ids)):
+        return jsonify(error='任务编号无效'), 400
+    # Commit each deletion separately so a filesystem error cannot roll back
+    # records for files already removed from disk.
+    removed = []
+    conn = _connect()
+    try:
+        for task_id in sorted(set(ids)):
+            with conn, conn.cursor() as cur:
+                cur.execute('SELECT status FROM t_link_task WHERE id=%s FOR UPDATE', (task_id,))
+                row = cur.fetchone()
+                allowed = ('SUCCESS',) if len(ids) > 1 else ('SUCCESS', 'READY', 'FAILED')
+                if not row or row[0] not in allowed:
+                    continue
+                try:
+                    remove_directory(task_id)
+                except OSError:
+                    continue
+                cur.execute('DELETE FROM t_link_task WHERE id=%s', (task_id,))
+                removed.append(task_id)
+    finally:
+        conn.close()
+    return jsonify(removed=removed)
 
 
 def process(task):
@@ -146,11 +194,11 @@ def cleanup():
             with conn.cursor() as cur:
                 cur.execute("SELECT id FROM t_link_task WHERE created_at < NOW() - %s * INTERVAL '1 day' AND status IN ('READY','FAILED','SUCCESS') FOR UPDATE", (days,))
                 for (task_id,) in cur.fetchall():
-                    directory = os.path.join(ROOT, str(task_id))
-                    if os.path.islink(directory):
+                    try:
+                        remove_directory(task_id)
+                    except OSError as error:
+                        print(f'[Links] Cleanup skipped #{task_id}: {error}')
                         continue
-                    if os.path.isdir(directory):
-                        shutil.rmtree(directory)
                     cur.execute('DELETE FROM t_link_task WHERE id=%s', (task_id,))
     finally:
         conn.close()

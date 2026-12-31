@@ -6,11 +6,14 @@
   {% if s[5] or s[4] == 'FINALIZING' %}<input type="hidden" data-active>{% endif %}
   {% if s[5] and not s[7] %}
     <input type="hidden" name="record_id" value="{{ s[5] }}">
-    <button type="button" class="btn btn-sm" data-pause="{{ s[1] }}" data-seconds="{{ s[6]|int }}">
-      {{ '暂停监控' if s[3] else '停止录制' }}
-    </button>
+    {% if not s[3] %}
+      <button type="button" class="btn btn-sm" data-pause="{{ s[1] }}" data-seconds="{{ s[6]|int }}">停止录制</button>
+    {% endif %}
   {% endif %}
-  {% if not s[3] or not s[5] or s[7] %}
-    <button type="submit" class="btn btn-sm" {% if s[7] %}disabled{% endif %}>{{ '暂停监控' if s[3] else '开启监控' }}</button>
-  {% endif %}
+  <button class="monitor-switch" role="switch" aria-checked="{{ 'true' if s[3] else 'false' }}"
+          aria-label="监控 {{ s[1] }}" title="{{ '暂停监控' if s[3] else '开启监控' }}"
+          {% if s[7] %}disabled{% endif %}
+          {% if s[3] and s[5] %}type="button" data-pause="{{ s[1] }}" data-seconds="{{ s[6]|int }}"{% else %}type="submit"{% endif %}>
+    <span aria-hidden="true"><i></i></span>
+  </button>
 {% endmacro %}

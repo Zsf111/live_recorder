@@ -1,4 +1,23 @@
 <style>
+  [data-control] { display:flex; align-items:center; gap:8px; }
+  .card [data-control] .btn { width:auto; }
+  .card [data-control] { justify-content:space-between; align-items:center; flex-wrap:wrap; }
+  .card [data-control] .muted { margin-right:auto; }
+  [data-control] button.monitor-switch { width:54px; height:44px; flex:none; border:none; background:none; cursor:pointer; border-radius:22px; }
+  .monitor-switch span { display:block; padding:3px; background:#aaa9a6; border-radius:20px; }
+  .monitor-switch i { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:white; box-shadow:0 1px 3px #0002; }
+  .monitor-switch i::before { content:""; width:5px; height:2px; border-radius:4px; background:#17171a; box-shadow:8px 0 #17171a; transform:translateX(-4px); }
+  .monitor-switch[aria-checked=true] span { background:#168455; }
+  .monitor-switch[aria-checked=true] i { transform:translateX(24px); }
+  .monitor-switch[aria-checked=true] i::before { width:3px; height:8px; }
+  .monitor-switch:disabled { opacity:.55; cursor:wait; }
+  .monitor-switch:focus-visible { outline:2px solid var(--accent); }
+  @media(prefers-reduced-motion:no-preference) {
+    .monitor-switch i { transition:transform .24s cubic-bezier(.2,.85,.35,1.3); }
+    .monitor-switch span { transition:background .2s; }
+    .monitor-switch:hover i { scale:1.06; }
+  }
+
   #pause-dialog { margin: auto; width: min(360px, 100% - 32px); border: 1px solid var(--line); border-radius: 24px; padding: 24px; color: var(--text); background: var(--surface); }
   #pause-dialog::backdrop { background: rgb(0 0 0 / .4); }
   #pause-dialog h2 { font-size: 20px; margin-bottom: 12px; }
@@ -19,6 +38,16 @@
 (() => {
   const dialog = document.getElementById('pause-dialog');
   let form, timer, snapshot = 0;
+  document.addEventListener('submit', event => {
+    if (!event.target.matches('[data-control]')) return;
+    const toggle = event.target.querySelector('.monitor-switch');
+    toggle.setAttribute('aria-checked', String(event.target.elements.monitor.value === '1'));
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) document.querySelectorAll('[data-control]').forEach(node => {
+      node.querySelector('.monitor-switch').setAttribute('aria-checked', String(node.elements.monitor.value === '0'));
+    });
+  });
   // Only refresh recording controls. Leave name edits and open menus intact.
   async function syncControls() {
     if (!document.querySelector('[data-active]')) return;
@@ -69,10 +98,14 @@
       action.type = 'hidden';
       action.name = 'pause_action';
       action.value = button.value;
-      form.append(action);
-      form.elements.monitor.value = '0';
+      const submission = form.cloneNode(true);
+      submission.hidden = true;
+      submission.append(action);
+      submission.elements.monitor.value = '0';
+      form.querySelector('.monitor-switch').setAttribute('aria-checked', 'false');
       dialog.close();
-      form.submit();
+      document.body.append(submission);
+      submission.submit();
     });
   });
 })();

@@ -1,0 +1,69 @@
+.links { max-width:740px; margin:auto; padding-top:clamp(8px,3vw,44px); }
+.links [hidden] { display:none!important; }
+.links h1 { font-size:clamp(28px,3vw,36px); margin-bottom:24px; }
+.links :is(button,a) { display:inline-flex; align-items:center; justify-content:center; color:inherit; border:0; font:inherit; font-size:14px; background:none; cursor:pointer; border-radius:24px; min-height:44px; min-width:44px; touch-action:manipulation; }
+.links button:disabled { opacity:.5; cursor:wait; }
+.links svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.links :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#link-form { display:flex; align-items:center; gap:4px; padding:9px 10px 9px 22px; border-radius:32px; background:var(--surface-2); border:1px solid transparent; color:var(--muted); }
+#link-form:focus-within { border-color:var(--input-line); box-shadow:0 0 0 3px var(--focus); }
+#share-text { flex:1; min-width:0; resize:none; background:none; color:var(--text); font:inherit; font-size:16px; line-height:24px; padding:0 8px; max-height:120px; border:0; outline:none; }
+#share-text::placeholder { color:var(--muted); }
+#link-form button[type=submit], .links .primary { background:var(--text); color:var(--primary-text); }
+#link-feedback { color:var(--danger); font-size:14px; overflow-wrap:anywhere; margin:10px 6px; }
+.links header { display:flex; justify-content:space-between; align-items:center; margin:38px 0 8px; min-height:44px; }
+.links h2 { font-size:18px; font-weight:650; }
+#count, #clear-done, .task-meta, #empty, #delete-info { color:var(--muted); font-size:13px; }
+#count { padding-left:6px; font-variant-numeric:tabular-nums; }
+.task { display:grid; grid-template-columns:44px minmax(0,1fr) auto; align-items:center; gap:14px; padding:20px 0; border-bottom:1px solid var(--line); }
+#pending .task { padding:20px; margin-top:16px; border:1px solid var(--line); border-radius:24px; background:var(--surface); }
+.task-icon { display:grid; place-items:center; width:44px; height:44px; background:var(--surface-2); border-radius:15px; }
+.task-icon svg { width:23px; height:23px; }
+.task h3, .links dialog h2 { font-size:16px; line-height:1.45; font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.task-meta { margin-top:5px; line-height:1.5; }
+.task details { color:var(--danger); font-size:13px; margin-top:6px; cursor:pointer; overflow-wrap:anywhere; }
+.task details p { color:var(--muted); margin-top:6px; }
+.actions, .formats { display:flex; align-items:center; gap:4px; }
+.links .save, .links .formats { background:var(--surface-2); border-radius:24px; }
+.formats { padding:3px; gap:0; }
+.formats button { min-height:38px; padding-inline:14px; }
+.formats [aria-pressed=true] { background:var(--surface); box-shadow:0 1px 4px #0002; }
+.links .primary { padding:0 18px; margin-left:6px; }
+.links .more { color:var(--muted); }
+.links moody-download { width:116px; }
+.links moody-loader { width:44px; }
+#empty { text-align:center; padding:50px 0; border-top:1px solid var(--line); }
+#empty img { margin-bottom:12px; }
+[data-theme=dark] #empty img { filter:invert(1); }
+.links dialog { max-height:85dvh; width:min(340px,100% - 32px); padding:24px; border:1px solid var(--line); color:var(--text); background:var(--surface); border-radius:26px; text-align:center; margin:auto; }
+.links dialog::backdrop { background:#0006; }
+.links dialog button { width:100%; min-height:46px; }
+.links dialog h2 { margin-bottom:14px; }
+.links dialog form { margin-top:10px; background:var(--surface-2); border-radius:28px; }
+#remove-link { color:var(--danger); }
+#delete-control { margin:18px auto; }
+#delete-control moody-delete { width:154px; }
+@media(hover:hover) {
+  .links :is(.more,#clipboard,dialog button):hover { background:var(--surface-2); color:var(--text); }
+  .links .save:hover { background:var(--text); color:var(--primary-text); }
+}
+@media(max-width:680px) {
+  #link-form { gap:0; padding:6px 7px 6px 12px; }
+  #link-form > svg { display:none; }
+  #share-text:placeholder-shown { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .links h1 { margin-bottom:18px; }
+  .links header { margin-top:24px; }
+  .task { gap:10px; grid-template-columns:38px minmax(0,1fr) auto; padding:16px 0; }
+  .task h3 { font-size:15px; }
+  .task-icon { width:38px; height:38px; border-radius:13px; }
+  #pending .task { padding:16px; grid-template-columns:38px minmax(0,1fr); }
+  #pending .actions, .task[data-status=FAILED] .actions { grid-column:1/-1; justify-content:space-between; flex-wrap:wrap; }
+  .task[data-status=FAILED] { grid-template-columns:38px minmax(0,1fr); }
+  .actions { gap:0; }
+  .formats button { padding-inline:10px; min-height:42px; }
+  .links .primary { margin-left:0; padding-inline:12px; }
+  #pending .task[data-status=RUNNING] { grid-template-columns:minmax(0,1fr) auto; }
+  #pending [data-status=RUNNING] .task-icon { display:none; }
+  #pending [data-status=RUNNING] .actions { grid-column:auto; }
+  .links moody-download { width:108px; }
+}
